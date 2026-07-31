@@ -1,0 +1,1140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#080e17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="病虫害检测">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>病虫害检测</title>
+<link rel="manifest" href="manifest.json?v=10">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script>
+// 强制版本检测：发现旧版本时自动清除所有缓存并刷新
+(function(){
+  const EXPECTED_VERSION = 'v31';
+  if (!location.search.includes('forcev=' + EXPECTED_VERSION)) {
+    const stored = localStorage.getItem('app_version');
+    if (stored !== EXPECTED_VERSION) {
+      localStorage.setItem('app_version', EXPECTED_VERSION);
+      var done = 0;
+      function tryReload() { if (++done >= 2) location.href = location.pathname + '?forcev=' + EXPECTED_VERSION + '&t=' + Date.now(); }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) { return Promise.all(keys.map(function(k){return caches.delete(k)})); }).then(tryReload).catch(tryReload);
+      } else { tryReload(); }
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) { return Promise.all(regs.map(function(r){return r.unregister()})); }).then(tryReload).catch(tryReload);
+      } else { tryReload(); }
+      return;
+    }
+  }
+})();
+// 兜底：如果 2 秒后 ort 仍未定义（旧缓存或 CDN 失败），强制从本地重载
+(function(){
+  function loadLocalOrt(){
+    if (typeof ort !== 'undefined') return;
+    var s = document.createElement('script');
+    s.src = 'ort.min.js?v=' + Date.now();
+    s.async = false;
+    document.head.appendChild(s);
+  }
+  if (typeof ort === 'undefined') {
+    setTimeout(loadLocalOrt, 500);
+  }
+})();
+</script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+/* === 深色科技风全局 === */
+body{
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:#080e17;
+  min-height:100vh;min-height:-webkit-fill-available;
+  color:#c8d6e5;-webkit-tap-highlight-color:transparent;
+  overscroll-behavior:none;
+  position:relative;overflow-x:hidden;
+}
+/* 动态网格背景 */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);
+  background-size:50px 50px;
+  pointer-events:none;z-index:0;
+  animation:gridMove 20s linear infinite;
+}
+@keyframes gridMove{
+  0%{background-position:0 0,0 0}
+  100%{background-position:50px 50px,50px 50px}
+}
+/* 扫描线 */
+body::after{
+  content:'';position:fixed;top:-4px;left:0;width:100%;height:3px;
+  background:linear-gradient(90deg,transparent,rgba(0,200,255,0.5),transparent);
+  box-shadow:0 0 20px rgba(0,200,255,0.4);
+  animation:scanLine 4s ease-in-out infinite;
+  pointer-events:none;z-index:1;
+}
+@keyframes scanLine{
+  0%,100%{top:-4px;opacity:0}
+  10%{opacity:1}
+  50%{top:100vh}
+  90%{opacity:1}
+}
+/* 光晕 */
+.glow-orb{
+  position:fixed;width:500px;height:500px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,180,255,0.05),transparent 70%);
+  pointer-events:none;z-index:0;
+  animation:glowFloat 8s ease-in-out infinite;
+}
+@keyframes glowFloat{
+  0%,100%{transform:translate(20%,30%) scale(1);opacity:0.5}
+  50%{transform:translate(-10%,50%) scale(1.3);opacity:0.8}
+}
+/* 卡片动画 */
+@keyframes fadeInUp{
+  from{opacity:0;transform:translateY(20px)}
+  to{opacity:1;transform:translateY(0)}
+}
+.container{max-width:480px;margin:0 auto;padding:16px;position:relative;z-index:2}
+/* === 顶栏 === */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 16px;background:rgba(8,14,23,0.85);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  position:sticky;top:0;z-index:10;
+  border-bottom:1px solid rgba(0,180,255,0.1);
+}
+.topbar h1{font-size:15px;font-weight:500;color:#00c8ff;letter-spacing:0.5px}
+.topbar .status{font-size:11px;color:#5dade2;display:flex;align-items:center;gap:4px}
+.topbar .status .dot{width:6px;height:6px;border-radius:50%;background:#00c8ff;box-shadow:0 0 6px rgba(0,200,255,0.5)}
+.topbar .status .dot.loading{background:#ff9800;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:0.3}}
+.hero{text-align:center;padding:8px 0 16px}
+.hero p{font-size:13px;color:#4dd0e1;margin-top:4px}
+.action-area{display:flex;gap:12px;margin-bottom:16px}
+.action-btn{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:24px 12px;border-radius:14px;border:1.5px dashed #00bcd4;
+  background:rgba(76,175,80,0.05);cursor:pointer;transition:all 0.2s;
+  -webkit-tap-highlight-color:transparent;
+}
+.action-btn:active{background:rgba(76,175,80,0.15);transform:scale(0.97)}
+.action-btn .icon{font-size:28px}
+.action-btn .label{font-size:12px;color:#80deea}
+#preview-wrap{display:none;margin-bottom:16px;text-align:center}
+#preview-wrap img{max-width:100%;max-height:260px;border-radius:12px}
+#result-box{display:none}
+.result-card{
+  background:rgba(255,255,255,0.05);border-radius:14px;
+  padding:16px;margin-bottom:12px;
+}
+.result-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.result-header h3{font-size:14px;font-weight:500;color:#4dd0e1}
+.pred-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:6px 0}
+.pred-rank{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:500;flex-shrink:0}
+.pred-rank.r1{background:#00bcd4;color:#fff}
+.pred-rank.r2{background:#26c6da;color:#fff}
+.pred-rank.r3{background:rgba(255,255,255,0.1);color:#80deea}
+.pred-info{flex:1;min-width:0}
+.pred-name{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pred-name small{color:#607d8b;font-size:10px;margin-left:4px}
+.pred-bar-wrap{height:4px;background:rgba(255,255,255,0.1);border-radius:2px;margin-top:3px}
+.pred-bar-fill{height:100%;border-radius:2px;transition:width 0.5s}
+.pred-pct{font-size:12px;color:#4dd0e1;flex-shrink:0;min-width:42px;text-align:right}
+.note-box{
+  padding:12px;border-left:3px solid #ff9800;
+  background:rgba(255,152,0,0.08);border-radius:0 10px 10px 0;
+  margin-top:8px
+}
+.note-box strong{font-size:12px;color:#ff9800;display:block;margin-bottom:4px}
+.note-box p{font-size:11px;color:#ffcc80;line-height:1.6}
+.meta-row{display:flex;gap:16px;font-size:10px;color:#607d8b;margin-top:8px;flex-wrap:wrap}
+.model-badge{
+  display:inline-block;padding:3px 10px;border-radius:12px;
+  background:rgba(76,175,80,0.15);font-size:10px;color:#4dd0e1
+}
+#loading-overlay{
+  display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);
+  z-index:100;flex-direction:column;align-items:center;justify-content:center
+}
+#loading-overlay.show{display:flex}
+.spinner{width:36px;height:36px;border:3px solid rgba(76,175,80,0.2);border-top-color:#00bcd4;border-radius:50%;animation:spin 0.8s linear infinite}
+.loading-text{font-size:13px;color:#4dd0e1;margin-top:12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#init-loading{text-align:center;padding:60px 20px}
+#init-loading .spinner{margin:0 auto 16px}
+#init-loading p{font-size:13px;color:#4dd0e1}
+.footer{text-align:center;padding:24px;font-size:10px;color:#4a6e4a}
+.footer span{margin:0 6px}
+.hidden{display:none!important}
+.drop-hint{
+  padding:12px;text-align:center;font-size:11px;color:#4a6e4a;
+  border:1px dashed #2e5e2e;border-radius:10px;margin-bottom:12px
+}
+.agri-tag{display:inline-block;padding:2px 6px;border-radius:4px;background:rgba(76,175,80,0.2);color:#4dd0e1;font-size:9px;margin-left:4px;vertical-align:middle}
+.solution-box{
+  padding:12px;border-left:3px solid #00bcd4;
+  background:rgba(76,175,80,0.08);border-radius:0 10px 10px 0;
+  margin-top:12px
+}
+.solution-box h4{font-size:12px;color:#4dd0e1;margin-bottom:6px}
+.solution-box p{font-size:11px;color:#80deea;line-height:1.6;margin-bottom:6px}
+.solution-box ol{font-size:11px;color:#80deea;line-height:1.7;padding-left:18px}
+.solution-box li{margin-bottom:4px}
+.cache-tip{
+  padding:10px 12px;border-radius:8px;background:rgba(255,152,0,0.12);
+  color:#ffcc80;font-size:11px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px
+}
+.cache-tip button{
+  padding:4px 10px;border-radius:6px;border:1px solid #ff9800;background:rgba(255,152,0,0.2);color:#ffcc80;font-size:11px;cursor:pointer;white-space:nowrap
+}
+.disease-name{font-size:15px;font-weight:500;color:#e8f5e9}
+.disease-en{font-size:10px;color:#607d8b;margin-left:4px}
+.confidence{font-size:11px;color:#4dd0e1;margin-top:2px}
+/* === 低置信度预警样式 === */
+.low-conf-warning{
+  padding:12px 14px;border-radius:10px;margin-top:12px;
+  background:rgba(255,87,34,0.12);border:1px solid rgba(255,87,34,0.4);
+  border-left:4px solid #ff5722
+}
+.low-conf-warning h4{font-size:13px;color:#ff8a65;margin-bottom:4px}
+.low-conf-warning p{font-size:11px;color:#ffab91;line-height:1.6}
+.conf-candidate{
+  padding:10px 12px;border-radius:8px;margin-top:8px;
+  background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08)
+}
+.conf-cand-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.conf-cand-rank{
+  width:20px;height:20px;border-radius:50%;flex-shrink:0;
+  background:rgba(255,87,34,0.25);color:#ff8a65;
+  font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:bold
+}
+.conf-cand-name{font-size:12px;font-weight:500;color:#e8f5e9}
+.conf-cand-pct{font-size:12px;color:#ff8a65;font-weight:bold;margin-left:auto}
+.conf-cand-type{font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.08);color:#bdbdbd}
+.conf-cand-symptom{font-size:11px;color:#80deea;line-height:1.6;margin-bottom:4px}
+.conf-cand-symptom strong,.conf-cand-solution strong{color:#4dd0e1}
+.conf-cand-solution{font-size:11px;color:#90caf9;line-height:1.6}
+.conf-advice{
+  margin-top:10px;padding:10px 12px;border-radius:8px;
+  background:rgba(255,193,7,0.1);font-size:11px;color:#ffe082;line-height:1.6
+}
+.crop-selector{
+  background:rgba(255,255,255,0.04);border-radius:12px;
+  padding:14px;margin-bottom:14px;
+  border:1px solid rgba(76,175,80,0.2)
+}
+.crop-selector h3{
+  font-size:13px;color:#80deea;margin-bottom:10px;
+  display:flex;align-items:center;justify-content:space-between
+}
+.crop-selector h3 .reset-btn{
+  font-size:11px;color:#ff9800;cursor:pointer;padding:2px 8px;
+  border-radius:6px;border:1px solid rgba(255,152,0,0.3);
+  background:rgba(255,152,0,0.08);display:none
+}
+.crop-grid{display:flex;flex-wrap:wrap;gap:6px}
+.crop-chip{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:6px 12px;border-radius:20px;
+  background:rgba(76,175,80,0.08);border:1.5px solid rgba(76,175,80,0.2);
+  font-size:12px;color:#80deea;cursor:pointer;
+  transition:all 0.15s;user-select:none;
+  -webkit-tap-highlight-color:transparent
+}
+.crop-chip:active{transform:scale(0.95)}
+.crop-chip:hover{background:rgba(76,175,80,0.15)}
+.crop-chip.selected{
+  background:rgba(76,175,80,0.25);border-color:#00bcd4;
+  color:#fff;font-weight:500;box-shadow:0 0 8px rgba(76,175,80,0.3)
+}
+.crop-chip.all-chip{
+  background:rgba(255,152,0,0.1);border-color:rgba(255,152,0,0.4);color:#ffcc80
+}
+.crop-chip.all-chip.selected{
+  background:rgba(255,152,0,0.25);border-color:#ff9800;
+  color:#fff;box-shadow:0 0 8px rgba(255,152,0,0.3)
+}
+.selected-bar{
+  display:none;align-items:center;justify-content:space-between;
+  padding:10px 14px;border-radius:10px;
+  background:rgba(76,175,80,0.12);border:1px solid rgba(76,175,80,0.25);
+  margin-bottom:14px
+}
+.selected-bar .crop-label{font-size:13px;color:#e8f5e9}
+.selected-bar .crop-label strong{color:#00bcd4;font-size:14px}
+.selected-bar .switch-btn{
+  font-size:11px;color:#ff9800;cursor:pointer;padding:4px 10px;
+  border-radius:6px;border:1px solid rgba(255,152,0,0.3);
+  background:rgba(255,152,0,0.08)
+}
+.action-area.disabled{opacity:0.35;pointer-events:none}
+.crop-warn{
+  margin-top:10px;padding:8px 10px;border-radius:8px;
+  background:rgba(255,152,0,0.1);font-size:10px;color:#ffcc80;line-height:1.5
+}
+.leaf-only-tip{
+  display:none;padding:10px 14px;border-radius:10px;
+  background:rgba(244,67,54,0.1);border:1px solid rgba(244,67,54,0.3);
+  margin-bottom:12px;font-size:12px;color:#ef9a9a;line-height:1.6
+}
+.leaf-only-tip .leaf-icon{font-size:16px}
+.leaf-only-tip strong{color:#ef5350}
+/* 虫害能力面板 */
+.pest-cap{
+  background:rgba(0,188,212,0.06);border:1px solid rgba(0,180,255,0.15);
+  border-radius:12px;padding:12px;margin-bottom:14px;
+}
+.pest-cap-head{font-size:12px;color:#00c8ff;margin-bottom:8px;font-weight:500}
+.pest-cap-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.pest-cap-tag{
+  display:inline-block;padding:2px 8px;border-radius:10px;
+  background:rgba(0,180,255,0.1);border:1px solid rgba(0,180,255,0.2);
+  font-size:10px;color:#80deea;white-space:nowrap;
+}
+.pest-cap-note{font-size:10px;color:#5dade2;line-height:1.5}
+/* 模式切换 */
+.mode-bar{display:flex;gap:6px;margin-bottom:14px}
+.mode-btn{
+  flex:1;padding:8px 0;border-radius:10px;border:1px solid rgba(0,180,255,0.2);
+  background:rgba(0,180,255,0.05);color:#80deea;font-size:12px;cursor:pointer;
+  transition:all 0.2s;text-align:center;
+}
+.mode-btn.active{background:rgba(0,188,212,0.2);border-color:#00c8ff;color:#00c8ff}
+.mode-btn:active{transform:scale(0.96)}
+/* 拍照建议 */
+.photo-tip{
+  display:flex;align-items:flex-start;gap:10px;
+  padding:10px 12px;margin-bottom:14px;
+  background:rgba(255,152,0,0.08);border:1px solid rgba(255,152,0,0.2);
+  border-radius:10px;font-size:11px;color:#ffcc80;line-height:1.6
+}
+.photo-tip-icon{font-size:18px;flex-shrink:0}
+.photo-tip-text strong{color:#ff9800}
+.photo-tip-text em{color:#ffb74d;font-style:normal;border-bottom:1px dashed rgba(255,183,77,0.4)}
+/* 两大按钮 */
+.big-btns{display:flex;gap:12px;margin-bottom:16px}
+.big-btn{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:16px;
+  padding:48px 12px 16px;border-radius:20px;cursor:pointer;transition:all 0.25s;
+  text-align:center;border:2px solid transparent;min-height:280px;
+  justify-content:flex-start;position:relative;
+}
+.big-btn:active{transform:scale(0.95)}
+.big-btn-pest{background:rgba(38,198,218,0.05);border-color:rgba(38,198,218,0.3)}
+.big-btn-pest:active,.big-btn-pest.active{background:rgba(38,198,218,0.15);border-color:#26c6da}
+.big-btn-leaf{background:rgba(255,255,255,0.03);border-color:rgba(255,255,255,0.2)}
+.big-btn-leaf:active,.big-btn-leaf.active{background:rgba(255,255,255,0.1);border-color:#ffffff}
+.big-btn-label{position:absolute;bottom:18px;left:0;right:0;font-size:16px;font-weight:600;color:#e0f7fa}
+.big-btn-hint{position:absolute;bottom:42px;left:0;right:0;font-size:10px;color:#ffb74d;line-height:1.4}
+.big-emoji{font-size:96px;line-height:1;margin-bottom:8px}
+.big-img{width:160px;height:160px;object-fit:contain}
+.big-btn-leaf svg{width:160px;height:160px}
+/* 选择方式弹窗 */
+.pick-overlay{
+  display:none;position:fixed;inset:0;z-index:100;
+  background:rgba(0,0,0,0.7);align-items:flex-end;justify-content:center
+}
+.pick-overlay.show{display:flex}
+.pick-sheet{
+  width:100%;max-width:480px;padding:12px 16px 24px;
+  background:#141e2b;border-radius:16px 16px 0 0
+}
+.pick-option{
+  padding:16px;text-align:center;font-size:16px;color:#e0f7fa;
+  border-bottom:1px solid rgba(255,255,255,0.08);cursor:pointer
+}
+.pick-option:active{background:rgba(255,255,255,0.05)}
+.pick-cancel{
+  padding:14px;text-align:center;font-size:14px;color:#607d8b;
+  margin-top:8px;cursor:pointer
+}
+/* 底部说明 */
+.bottom-tips{
+  position:relative;z-index:2;max-width:480px;margin:0 auto;padding:0 16px 24px
+}
+.bottom-tips details{background:rgba(0,0,0,0.2);border-radius:10px;padding:0 12px}
+.bottom-tips summary{color:#607d8b;font-size:11px;padding:10px 0;cursor:pointer}
+.tip-content{font-size:10px;color:#78909c;line-height:1.7;padding-bottom:10px}
+.tip-content strong{color:#5dade2}
+.retake-btn{
+  padding:10px 28px;border-radius:20px;border:1px solid #00c8ff;
+  background:rgba(0,200,255,0.1);color:#00c8ff;font-size:14px;cursor:pointer
+}
+.advanced-panel{
+  margin-top:12px;background:rgba(0,0,0,0.2);border-radius:10px;padding:0 12px
+}
+.advanced-panel summary{
+  padding:10px 0;color:#607d8b;font-size:12px;cursor:pointer
+}
+.advanced-panel .crop-grid{padding-bottom:10px}
+/* === 账号登录页 === */
+.login-overlay{
+  position:fixed;inset:0;z-index:1000;background:#080e17;
+  display:flex;align-items:center;justify-content:center;flex-direction:column
+}
+.login-overlay.hidden{display:none}
+.login-card{max-width:300px;padding:0 24px;text-align:center}
+.login-tabs{display:flex;margin-bottom:24px;border-bottom:1px solid rgba(255,255,255,0.08)}
+.login-tab{
+  flex:1;padding:12px 0;font-size:15px;color:#607d8b;cursor:pointer;border-bottom:2px solid transparent
+}
+.login-tab.active{color:#e0f7fa;border-bottom-color:#00c8ff}
+.login-form{display:flex;flex-direction:column;gap:12px}
+.login-form input{
+  padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);
+  background:rgba(255,255,255,0.04);color:#e0f7fa;font-size:14px;outline:none
+}
+.login-form input:focus{border-color:#00c8ff}
+.login-form input::placeholder{color:#455a64}
+.login-submit{
+  padding:13px 0;border-radius:10px;border:none;
+  background:#00c8ff;color:#080e17;font-size:15px;font-weight:600;
+  cursor:pointer;margin-top:4px
+}
+.login-submit:active{background:#00a8d4}
+.login-err{font-size:11px;color:#ef5350;text-align:left}
+.login-logo{margin-bottom:20px}
+</style>
+</head>
+<body>
+
+<!-- 登录/注册页 -->
+<div class="login-overlay" id="login-screen">
+  <div class="login-card">
+    <div class="login-tabs">
+      <span class="login-tab active" data-tab="login" onclick="switchTab('login')">登录</span>
+      <span class="login-tab" data-tab="register" onclick="switchTab('register')">注册</span>
+    </div>
+    <!-- 登录表单 -->
+    <div class="login-form" id="login-form">
+      <input type="text" id="login-user" placeholder="请输入账号">
+      <input type="password" id="login-pass" placeholder="请输入密码">
+      <p class="login-err" id="login-err" style="display:none"></p>
+      <button class="login-submit" onclick="doLogin()">登 录</button>
+    </div>
+    <!-- 注册表单 -->
+    <div class="login-form" id="register-form" style="display:none">
+      <input type="text" id="reg-user" placeholder="设置账号（≥4位）">
+      <input type="password" id="reg-pass" placeholder="设置密码（≥6位）">
+      <input type="password" id="reg-pass2" placeholder="确认密码">
+      <p class="login-err" id="reg-err" style="display:none"></p>
+      <button class="login-submit" onclick="doRegister()">注 册</button>
+    </div>
+  </div>
+  </div>
+</div>
+
+<div class="topbar">
+  <h1>病虫害检测</h1>
+</div>
+
+<div class="glow-orb" style="top:15%;left:60%"></div>
+<div class="glow-orb" style="top:55%;left:20%;animation-delay:4s"></div>
+<div class="container">
+  <div id="init-loading">
+    <div class="spinner"></div>
+    <p>正在加载 AI 模型...</p>
+    <p style="font-size:11px;color:#607d8b;margin-top:4px">模型大小 16.7 MB | 首次加载约 30~60 秒 | 请保持页面在前台</p>
+    <button onclick="clearAllCache()" style="margin-top:16px;padding:8px 18px;border-radius:8px;border:1px solid #ff9800;background:rgba(255,152,0,0.1);color:#ffcc80;font-size:12px;cursor:pointer">清除旧缓存并刷新</button>
+  </div>
+
+  <div id="main-ui" class="hidden">
+    <!-- 两大拍照入口 -->
+    <div class="big-btns">
+      <div class="big-btn big-btn-pest" id="btn-pest-mode">
+        <img src="icon-bug-real.png" alt="虫害" class="big-img">
+        <div class="big-btn-label">识别虫害</div>
+      </div>
+      <div class="big-btn big-btn-leaf" id="btn-leaf-mode">
+        <svg width="150" height="150" viewBox="0 0 100 100">
+          <path d="M50 78 Q30 60 32 38 Q36 22 50 18 Q66 22 68 38 Q72 60 50 78 Z" fill="#4caf50" stroke="#2e7d32" stroke-width="1.5"/>
+          <line x1="50" y1="78" x2="50" y2="18" stroke="#2e7d32" stroke-width="1.2"/>
+          <line x1="50" y1="28" x2="38" y2="33" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="28" x2="62" y2="33" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="42" x2="36" y2="48" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="42" x2="64" y2="48" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="56" x2="38" y2="62" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="56" x2="62" y2="62" stroke="#2e7d32" stroke-width="0.8"/>
+        </svg>
+        <div class="big-btn-label">识别病害</div>
+        <div class="big-btn-hint">💡 尽量选择灰底单叶片的样本</div>
+      </div>
+    </div>
+
+    <!-- 选择拍照方式弹窗 -->
+    <div class="pick-overlay" id="pick-overlay" onclick="closePicker()">
+      <div class="pick-sheet" onclick="event.stopPropagation()">
+        <div class="pick-option" onclick="openCamera()">📷 拍照</div>
+        <div class="pick-option" onclick="openAlbum()">📁 从相册选择</div>
+        <div class="pick-cancel" onclick="closePicker()">取消</div>
+      </div>
+    </div>
+
+    <input type="file" id="file-input" accept="image/*" capture="environment" style="display:none">
+
+    <div id="preview-wrap">
+      <img id="preview-img" alt="">
+    </div>
+
+    <div id="result-box">
+      <div class="result-card" id="result-content"></div>
+      <div id="note-area"></div>
+    </div>
+
+    <div style="text-align:center;margin-top:12px;display:none" id="retake-wrap">
+      <button class="retake-btn" onclick="resetAll()">📸 重新拍照</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading-overlay">
+  <div class="spinner"></div>
+  <p class="loading-text">AI 分析中...</p>
+</div>
+
+<script src="ort.min.js?v=10"></script>
+
+<script>
+// === 账号登录/注册 ===
+function switchTab(tab) {
+  document.querySelectorAll('.login-tab').forEach(function(t){ t.classList.toggle('active', t.dataset.tab === tab); });
+  var lf = document.getElementById('login-form');
+  var rf = document.getElementById('register-form');
+  if (lf) lf.style.display = tab === 'login' ? 'flex' : 'none';
+  if (rf) rf.style.display = tab === 'register' ? 'flex' : 'none';
+}
+
+function doLogin() {
+  var u = document.getElementById('login-user').value.trim();
+  var p = document.getElementById('login-pass').value;
+  var errEl = document.getElementById('login-err');
+  var users = JSON.parse(localStorage.getItem('pest_users') || '{}');
+  if (u.length < 1) { errEl.textContent = '请输入账号'; errEl.style.display = 'block'; return; }
+  if (p.length < 1) { errEl.textContent = '请输入密码'; errEl.style.display = 'block'; return; }
+  if (!users[u]) { errEl.textContent = '账号不存在，请先注册'; errEl.style.display = 'block'; return; }
+  if (users[u] !== btoa(p)) { errEl.textContent = '密码错误'; errEl.style.display = 'block'; return; }
+  localStorage.setItem('pest_logged_user', u);
+  // 直接显示主界面
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('main-ui').classList.remove('hidden');
+  var ld = document.getElementById('init-loading');
+  if (ld) ld.style.display = 'none';
+}
+
+function doRegister() {
+  var u = document.getElementById('reg-user').value.trim();
+  var p = document.getElementById('reg-pass').value;
+  var p2 = document.getElementById('reg-pass2').value;
+  var errEl = document.getElementById('reg-err');
+  var users = JSON.parse(localStorage.getItem('pest_users') || '{}');
+  if (u.length < 4) { errEl.textContent = '账号至少 4 位'; errEl.style.display = 'block'; return; }
+  if (p.length < 6) { errEl.textContent = '密码至少 6 位'; errEl.style.display = 'block'; return; }
+  if (p !== p2) { errEl.textContent = '两次密码不一致'; errEl.style.display = 'block'; return; }
+  if (users[u]) { errEl.textContent = '账号已存在，请直接登录'; errEl.style.display = 'block'; return; }
+  users[u] = btoa(p);
+  localStorage.setItem('pest_users', JSON.stringify(users));
+  localStorage.setItem('pest_logged_user', u);
+  // 直接显示主界面
+  document.getElementById('login-screen').style.display = 'none';
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('main-ui').classList.remove('hidden');
+  var ld = document.getElementById('init-loading');
+  if (ld) ld.style.display = 'none';
+}
+
+// 检查登录状态
+if (localStorage.getItem('pest_logged_user')) {
+  document.getElementById('login-screen').classList.add('hidden');
+  initApp();
+}
+
+// ONNX Runtime Web 从本地加载 wasm 二进制
+if (typeof ort !== 'undefined') {
+  ort.env.wasm.wasmPaths = './';
+}
+
+const IMG_SIZE = 224;
+const MEAN = [0.485, 0.456, 0.406];
+const STD = [0.229, 0.224, 0.225];
+
+let ortSession = null;
+let CLASS_LABELS = [];
+let DISEASE_INFO = {};
+let modelReady = false;
+let inputName = 'input';
+let outputName = 'output';
+const APP_VERSION = 'v31';
+
+// 作物到类别索引的映射（用于先选作物再识别）
+// ====== 动态作物映射（从 CLASS_LABELS 自动生成） ======
+let CROP_MAP = {};
+let CROP_NAMES = {};
+let CROP_EMOJI = {};
+let ALL_CROPS = [];
+
+const CROP_NAME_ZH = {
+  'Alfalfa':'苜蓿','Apple':'苹果','Bell_pepper':'甜椒/辣椒','Blueberry':'蓝莓','Cassava':'木薯',
+  'Cherry':'樱桃','Coffee':'咖啡','Corn':'玉米','Cotton':'棉花','Grape':'葡萄','Orange':'橙/柑橘',
+  'Peach':'桃','Potato':'马铃薯','Raspberry':'覆盆子','Rice':'稻','Rose':'玫瑰',
+  'Soybean':'大豆','Squash':'西葫芦','Strawberry':'草莓','Sugercane':'甘蔗',
+  'Tomato':'番茄','Watermelon':'西瓜','Citrus':'柑橘'
+};
+const CROP_EMOJI_MAP = {
+  'Alfalfa':'🌿','Apple':'🍎','Bell_pepper':'🫑','Blueberry':'🫐','Cassava':'🥔',
+  'Cherry':'🍒','Coffee':'☕','Corn':'🌽','Cotton':'☁️','Grape':'🍇','Orange':'🍊',
+  'Peach':'🍑','Potato':'🥔','Raspberry':'🫐','Rice':'🌾','Rose':'🌹',
+  'Soybean':'🫘','Squash':'🎃','Strawberry':'🍓','Sugercane':'🎋',
+  'Tomato':'🍅','Watermelon':'🍉','Citrus':'🍊'
+};
+
+function buildCropMap() {
+  CROP_MAP = {};
+  CROP_NAMES = {};
+  CROP_EMOJI = {};
+  ALL_CROPS = [];
+
+  CLASS_LABELS.forEach((label, idx) => {
+    const parts = label.split('___');
+    if (parts.length < 2) return;
+    const crop = parts[0];
+    if (crop === 'Pest' || crop === 'Pest_New') return;
+    if (!CROP_MAP[crop]) {
+      CROP_MAP[crop] = [];
+      CROP_NAMES[crop] = CROP_NAME_ZH[crop] || crop.replace(/_/g, ' ');
+      CROP_EMOJI[crop] = CROP_EMOJI_MAP[crop] || '🌿';
+    }
+    CROP_MAP[crop].push(idx);
+  });
+
+  ALL_CROPS = Object.keys(CROP_MAP).sort((a, b) => CROP_MAP[b].length - CROP_MAP[a].length);
+  console.log(`Auto-generated crop map: ${ALL_CROPS.length} crops, ${CLASS_LABELS.length} total classes`);
+}
+
+let selectedCrop = null; // null=未选, 'all'=不限制, 'Apple'等=具体作物
+let selectedMode = 'all';  // 'all', 'disease', 'pest'
+
+// Pest keywords for filtering
+const PEST_KW = ['bug','weevil','chalcid','aphid','mite','pest','worm','beetle','moth','sawfly','hopper','caterpillar','larva','bore','adristyrannus','ampelophaga','apolygus','anticarsia','bruchophagus','aleurocanthus','spider'];
+
+function isPestClass(className) {
+  const parts = className.split('___');
+  return parts.length >= 2 && PEST_KW.some(kw => parts[1].toLowerCase().includes(kw));
+}
+
+function setStatus(text, ok) {}
+
+// 加载真实病虫害类别名和防治信息
+async function loadClassNames() {
+  try {
+    const noCache = { cache: 'no-store', headers: { 'Cache-Control': 'no-cache' } };
+    const [clsResp, infoResp] = await Promise.all([
+      fetch('class_names.json?v=' + APP_VERSION, noCache),
+      fetch('disease_info.json?v=' + APP_VERSION, noCache)
+    ]);
+    const data = await clsResp.json();
+    CLASS_LABELS = Object.keys(data).sort((a,b)=>parseInt(a)-parseInt(b)).map(k => data[k]);
+    DISEASE_INFO = await infoResp.json();
+    console.log(`Loaded ${CLASS_LABELS.length} classes, ${Object.keys(DISEASE_INFO).length} disease info`);
+    buildCropMap();  // 动态生成作物映射
+    renderCropSelector();  // 动态渲染作物选择器
+    renderPestTags();  // 虫害标签
+    if (Object.keys(DISEASE_INFO).length < 10) {
+      throw new Error('disease_info 数据不完整');
+    }
+  } catch(e) {
+    console.warn('Failed to load class names / disease info', e);
+    CLASS_LABELS = Array.from({length:71}, (_,i) => '类别 ' + i);
+    DISEASE_INFO = {};
+    // 显示缓存清理提示
+    setTimeout(() => {
+      const tip = document.getElementById('cache-tip');
+      if (tip) {
+        tip.querySelector('span').textContent = '资料加载不完整，请点击清除缓存后刷新（Edge 请用 Ctrl+Shift+R）';
+        tip.style.display = 'flex';
+      }
+    }, 500);
+  }
+}
+
+// 加载模型
+async function loadModel() {
+  setStatus('加载模型中', false);
+
+  if (typeof ort === 'undefined') {
+    showInitError('ONNX Runtime 未加载', '请检查网络或刷新页面重试。如仍失败，请使用 Chrome / Edge / Safari 最新版。');
+    return;
+  }
+
+  try {
+    const cacheBuster = '?v=' + APP_VERSION;
+    ortSession = await ort.InferenceSession.create('model.onnx' + cacheBuster, {
+      executionProviders: ['wasm'],
+      graphOptimizationLevel: 'all'
+    });
+    inputName = ortSession.inputNames[0];
+    outputName = ortSession.outputNames[0];
+    console.log('Model loaded, input=' + inputName + ', output=' + outputName);
+    modelReady = true;
+    setStatus('就绪 · 离线可用', true);
+    document.getElementById('init-loading').classList.add('hidden');
+    document.getElementById('main-ui').classList.remove('hidden');
+  } catch(e) {
+    console.error('Model load failed:', e);
+    showInitError('模型加载失败', e.message + '（请点下方按钮清除旧缓存后刷新）');
+  }
+}
+
+function showInitError(title, detail) {
+  setStatus('加载失败', false);
+  document.getElementById('init-loading').innerHTML =
+    '<p style="color:#ef5350">' + title + '</p>' +
+    '<p style="font-size:11px;color:#999;margin-top:4px">' + detail + '</p>' +
+    '<button onclick="location.reload()" style="margin-top:12px;padding:8px 20px;border-radius:8px;border:1px solid #00bcd4;background:rgba(76,175,80,0.1);color:#4dd0e1;font-size:13px;cursor:pointer">重试</button>';
+}
+
+// 预处理
+function preprocessImage(img) {
+  const canvas = document.createElement('canvas');
+  canvas.width = IMG_SIZE;
+  canvas.height = IMG_SIZE;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(img, 0, 0, IMG_SIZE, IMG_SIZE);
+  const imageData = ctx.getImageData(0, 0, IMG_SIZE, IMG_SIZE);
+  const {data} = imageData;
+  const tensor = new Float32Array(3 * IMG_SIZE * IMG_SIZE);
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < IMG_SIZE * IMG_SIZE; i++) {
+      tensor[c * IMG_SIZE * IMG_SIZE + i] = (data[i * 4 + c] / 255 - MEAN[c]) / STD[c];
+    }
+  }
+  return new ort.Tensor('float32', tensor, [1, 3, IMG_SIZE, IMG_SIZE]);
+}
+
+function softmax(arr) {
+  const max = Math.max(...arr);
+  const exps = arr.map(x => Math.exp(x - max));
+  const sum = exps.reduce((a, b) => a + b, 0);
+  return exps.map(x => x / sum);
+}
+
+// 推理
+async function runInference(file) {
+  if (!modelReady) {
+    document.getElementById('result-content').innerHTML =
+      '<p style="color:#ff9800">模型尚未加载完成，请稍候...</p>';
+    document.getElementById('result-box').style.display = 'block';
+    return;
+  }
+
+  if (!selectedCrop) {
+    alert('请先选择作物');
+    return;
+  }
+
+  const img = await loadImage(file);
+  document.getElementById('preview-img').src = img.src;
+  document.getElementById('preview-wrap').style.display = 'block';
+
+  showLoading(true);
+  const t0 = performance.now();
+
+  try {
+    const tensor = preprocessImage(img);
+    const feeds = {};
+    feeds[inputName] = tensor;
+    const outputs = await ortSession.run(feeds);
+    const outTensor = outputs[outputName] || outputs[Object.keys(outputs)[0]];
+    const probs = softmax(Array.from(outTensor.data));
+    const inferMs = (performance.now() - t0).toFixed(0);
+
+    // 按选择的作物过滤：只保留该作物的类别
+    let indexed;
+    if (selectedCrop === 'all') {
+      // 不限制：全部71类
+      indexed = probs.map((v, i) => ({ idx: i, val: v }));
+    } else {
+      const allowedIdx = CROP_MAP[selectedCrop] || [];
+      indexed = probs
+        .map((v, i) => ({ idx: i, val: v }))
+        .filter(item => allowedIdx.includes(item.idx));
+    }
+    // 按模式过滤（病害/虫害）
+    if (selectedMode === 'disease') {
+      indexed = indexed.filter(item => !isPestClass(CLASS_LABELS[item.idx]));
+    } else if (selectedMode === 'pest') {
+      indexed = indexed.filter(item => isPestClass(CLASS_LABELS[item.idx]));
+    }
+    indexed.sort((a, b) => b.val - a.val);
+    const top5 = indexed.slice(0, 5);
+
+    renderResults(top5, probs, inferMs, selectedCrop);
+    document.getElementById('retake-wrap').style.display = 'block';
+  } catch(e) {
+    document.getElementById('result-content').innerHTML =
+      '<p style="color:#ef5350">推理失败: ' + e.message + '</p>';
+    document.getElementById('result-box').style.display = 'block';
+  }
+  showLoading(false);
+}
+
+function loadImage(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function renderResults(top5, probs, inferMs, cropKey) {
+  const totalClasses = CLASS_LABELS.length;
+  const cropLabel = cropKey === 'all' ? ('全部 ' + totalClasses + ' 类') : (CROP_EMOJI[cropKey] + ' ' + CROP_NAMES[cropKey]);
+  const cropClassCount = cropKey === 'all' ? totalClasses : (CROP_MAP[cropKey] || []).length;
+  let html =
+    '<div class="result-header">' +
+    '<h3>识别结果 · ' + cropLabel + '</h3>' +
+    '<span class="model-badge">' + cropClassCount + '类 · ' + inferMs + 'ms · 端侧</span>' +
+    '</div>';
+
+  // 显示 Top5 列表（中文名为主，英文为辅）
+  top5.forEach((item, i) => {
+    const cls = i === 0 ? 'r1' : (i === 1 ? 'r2' : 'r3');
+    const pct = (item.val * 100).toFixed(1);
+    const barColor = i === 0 ? '#00bcd4' : (i === 1 ? '#26c6da' : '#4dd0e1');
+    const enName = CLASS_LABELS[item.idx] || ('Class_' + item.idx);
+    const info = DISEASE_INFO[enName] || { zh: enName, type: '未知' };
+    const name = info.zh || info.name || enName;
+    html +=
+      '<div class="pred-row">' +
+      '<div class="pred-rank ' + cls + '">' + (i + 1) + '</div>' +
+      '<div class="pred-info">' +
+      '<div class="pred-name">' + name +
+      '<small class="disease-en">' + enName + '</small></div>' +
+      '<div class="pred-bar-wrap"><div class="pred-bar-fill" style="width:' + pct + '%;background:' + barColor + '"></div></div>' +
+      '</div>' +
+      '<div class="pred-pct">' + pct + '%</div>' +
+      '</div>';
+  });
+
+  document.getElementById('result-content').innerHTML = html;
+  document.getElementById('result-box').style.display = 'block';
+
+  const top1 = top5[0];
+  const top1En = CLASS_LABELS[top1.idx] || ('Class_' + top1.idx);
+  const top1Info = DISEASE_INFO[top1En] || { zh: top1En, type: '未知', symptoms: '', solution: '' };
+  const top1Pct = parseFloat((top1.val * 100).toFixed(1));
+  const LOW_CONF = 30;  // 低置信度阈值
+
+  let detailHtml = '';
+
+  if (top1Pct < LOW_CONF) {
+    // === 低置信度预警：用文字列出 top3 候选病情供人工对照 ===
+    detailHtml +=
+      '<div class="low-conf-warning">' +
+      '<h4>⚠️ 识别置信度较低（' + top1Pct.toFixed(1) + '%）</h4>' +
+      '<p>结果仅供参考。以下是最可能的几种病情，请<strong>对照症状描述</strong>自行判断，不要直接按第一名用药：</p>' +
+      '</div>';
+
+    top5.slice(0, 3).forEach((item, i) => {
+      const enName = CLASS_LABELS[item.idx] || ('Class_' + item.idx);
+      const info = DISEASE_INFO[enName] || { zh: enName, symptom: '暂无描述', solution: '', type: '未知' };
+      const name = info.zh || info.name || enName;
+      const pct = (item.val * 100).toFixed(1);
+      let typeLabel = '🌿 病害';
+      if (info.type === '病害/虫害' || info.type === 'pest' || info.type === '虫害') typeLabel = '🐛 害虫';
+      else if (info.type === '健康' || info.type === 'healthy') typeLabel = '✅ 健康';
+      detailHtml +=
+        '<div class="conf-candidate">' +
+        '<div class="conf-cand-head">' +
+        '<span class="conf-cand-rank">' + (i + 1) + '</span>' +
+        '<span class="conf-cand-name">' + name + '</span>' +
+        '<span class="conf-cand-pct">' + pct + '%</span>' +
+        '<span class="conf-cand-type">' + typeLabel + '</span>' +
+        '</div>' +
+        '<div class="conf-cand-symptom"><strong>症状：</strong>' + (info.symptom || info.symptoms || '暂无描述') + '</div>' +
+        '<div class="conf-cand-solution"><strong>防治：</strong>' + (info.solution || '请咨询当地农技专家') + '</div>' +
+        '</div>';
+    });
+
+    detailHtml +=
+      '<div class="conf-advice">' +
+      '💡 <strong>建议</strong>：① 换个角度/光线再拍几张重试；② 对照上方症状文字与田间实际比对；③ 若仍无法确认，带样本到当地农技站做最终诊断。' +
+      '</div>';
+  } else {
+    // === 正常置信度：对第一名显示详细防治方案 ===
+    detailHtml +=
+      '<div class="solution-box">' +
+      '<h4>🩺 ' + (top1Info.zh || top1Info.name || top1En) + ' · 置信度 ' + top1Pct.toFixed(1) + '%</h4>';
+    if (top1Info.symptom || top1Info.symptoms) {
+      detailHtml += '<p><strong>症状：</strong>' + (top1Info.symptom || top1Info.symptoms) + '</p>';
+    }
+    if (top1Info.solution) {
+      detailHtml += '<p><strong>防治方案：</strong>' + top1Info.solution + '</p>';
+    }
+    detailHtml +=
+      '<p style="margin-top:8px;color:#607d8b;font-size:10px">' +
+      '⚠️ 以上为通用农业防治建议，具体用药请结合当地植保站指导。' +
+      '</p></div>';
+  }
+
+  // 说明
+  const noteCrop = cropKey === 'all' ? ('全部 ' + totalClasses + ' 类') : CROP_EMOJI[cropKey] + CROP_NAMES[cropKey] + '（' + cropClassCount + '类）';
+  document.getElementById('note-area').innerHTML =
+    detailHtml +
+    '<div class="note-box">' +
+    '<strong>当前识别范围</strong>' +
+    '<p>当前限定为 <b>' + noteCrop + '</b>。' +
+    '模型为 PlantVillage + DLCPD-25 合并训练的 MobileNetV3-Large（约 16.4 MB），' +
+    '验证准确率约 <b>92.5%</b>（训练进行中，持续提升）。<br><br>' +
+    '提示：① 先选对作物再拍照；② 光线充足、叶片占画面主体、病斑清晰时效果最佳；③ 置信度低于 30% 时请对照症状文字人工复核。</p>' +
+    '<div class="meta-row" style="margin-top:8px">' +
+    '<span>模型: MobileNetV3-Large</span>' +
+    '<span>体积: 16.4 MB</span>' +
+    '<span>推理: ' + inferMs + 'ms</span>' +
+    '<span>端侧推理</span>' +
+    '</div></div>';
+}
+
+async function clearAllCache() {
+  // 先注销所有 Service Worker
+  if ('serviceWorker' in navigator) {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    await Promise.all(regs.map(r => r.unregister()));
+  }
+  // 再清空所有缓存
+  if ('caches' in window) {
+    const keys = await caches.keys();
+    await Promise.all(keys.map(k => caches.delete(k)));
+  }
+  // 强制从服务器重新加载（绕过浏览器缓存）
+  location.href = location.pathname + '?nocache=' + Date.now();
+}
+
+function showLoading(show) {
+  document.getElementById('loading-overlay').className = show ? 'show' : '';
+}
+
+// 作物选择逻辑
+function selectCrop(cropKey) { var selBar = document.getElementById("selected-bar"); var actArea = document.getElementById("action-area");
+  selectedCrop = cropKey;
+  // 更新面板样式
+  document.querySelectorAll('.crop-chip').forEach(chip => {
+    chip.classList.toggle('selected', chip.dataset.crop === cropKey);
+  });
+  // 显示已选区 + 隐藏选择器 + 显示操作按钮
+  const bar = document.getElementById('selected-bar');
+  const selector = document.getElementById('crop-selector');
+  const actionArea = document.getElementById('action-area');
+  const resetBtn = document.getElementById('reset-crop');
+  const nameEl = document.getElementById('selected-name');
+
+  if (cropKey === 'all') {
+    nameEl.textContent = '全部 ' + CLASS_LABELS.length + ' 类（不限制）';
+  } else {
+    nameEl.textContent = (CROP_EMOJI[cropKey] || '🌿') + ' ' + (CROP_NAMES[cropKey] || cropKey) + '（' + (CROP_MAP[cropKey] || []).length + ' 类病害）';
+  }
+
+  bar.style.display = 'flex';
+  selector.style.display = 'none';
+  resetBtn.style.display = 'inline-block';
+  actionArea.classList.remove('disabled');
+  document.getElementById('drop-hint').style.display = 'block';
+  document.getElementById('leaf-only-tip').style.display = 'block';
+}
+
+function resetCrop() {
+  selectedCrop = null;
+  document.getElementById('selected-bar').style.display = 'none';
+  document.getElementById('crop-selector').style.display = 'block';
+  document.getElementById('reset-crop').style.display = 'none';
+  document.getElementById('action-area').classList.add('disabled');
+  document.getElementById('drop-hint').style.display = 'none';
+  document.getElementById('leaf-only-tip').style.display = 'none';
+  document.querySelectorAll('.crop-chip').forEach(c => c.classList.remove('selected'));
+  // 清空上一次结果
+  document.getElementById('result-box').style.display = 'none';
+  document.getElementById('preview-wrap').style.display = 'none';
+}
+
+// 动态渲染作物选择器
+function renderCropSelector() { var grid = document.getElementById("crop-grid"); if (!grid) return;
+  const grid = document.getElementById('crop-grid');
+  grid.innerHTML = '';
+
+  // 不限制
+  const allChip = document.createElement('span');
+  allChip.className = 'crop-chip all-chip';
+  allChip.dataset.crop = 'all';
+  allChip.title = '不过滤，识别全部' + CLASS_LABELS.length + '类';
+  allChip.textContent = '🔍 不限制';
+  grid.appendChild(allChip);
+
+  // 各作物
+  ALL_CROPS.forEach(crop => {
+    // 按模式过滤：当前模式没有该作物的类就隐藏
+    let hasInMode = true;
+    if (selectedMode === 'disease') {
+      hasInMode = CROP_MAP[crop].some(idx => !isPestClass(CLASS_LABELS[idx]));
+    } else if (selectedMode === 'pest') {
+      hasInMode = CROP_MAP[crop].some(idx => isPestClass(CLASS_LABELS[idx]));
+    }
+    if (!hasInMode) return;
+
+    const chip = document.createElement('span');
+    chip.className = 'crop-chip';
+    chip.dataset.crop = crop;
+    const count = CROP_MAP[crop].length;
+    chip.title = CROP_NAMES[crop] + ' 共 ' + count + ' 类病害';
+    chip.textContent = (CROP_EMOJI[crop] || '🌿') + ' ' + CROP_NAMES[crop];
+    grid.appendChild(chip);
+  });
+}
+
+// 作物选择按钮：每个 crop-chip 点击
+var cropGrid = document.getElementById('crop-grid');
+if (cropGrid) cropGrid.addEventListener('click', (e) => {
+  const chip = e.target.closest('.crop-chip');
+  if (chip) selectCrop(chip.dataset.crop);
+});
+
+// === 虫害标签渲染 ===
+function renderPestTags() { var ptags = document.getElementById("pest-tags"); if (!ptags) return;
+  const pestKW = ['bug','weevil','chalcid','aphid','mite','pest','worm','beetle','moth','sawfly','hopper','caterpillar','larva','bore','adristyrannus','ampelophaga','apolygus','anticarsia','bruchophagus','aleurocanthus','spider'];
+  const pests = CLASS_LABELS.filter(l => {
+    const parts = l.split('___');
+    return parts.length >= 2 && pestKW.some(kw => parts[1].toLowerCase().includes(kw));
+  });
+  const names = pests.map(p => {
+    const info = DISEASE_INFO[p] || {};
+    return info.zh || info.name || p.split('___')[1];
+  });
+  document.getElementById('pest-tags').innerHTML = names.map(n =>
+    '<span class="pest-cap-tag">' + n + '</span>'
+  ).join('');
+  document.getElementById('pest-cap').style.display = 'block';
+}
+
+// === 两大按钮 — 都弹选择窗 ===
+function showPicker(mode) {
+  selectedMode = mode;
+  document.getElementById('pick-overlay').classList.add('show');
+}
+function closePicker() {
+  document.getElementById('pick-overlay').classList.remove('show');
+}
+function openCamera() {
+  closePicker();
+  selectedCrop = selectedCrop || 'all';
+  document.getElementById('file-input').setAttribute('capture', 'environment');
+  document.getElementById('file-input').click();
+}
+function openAlbum() {
+  closePicker();
+  selectedCrop = selectedCrop || 'all';
+  document.getElementById('file-input').removeAttribute('capture');
+  document.getElementById('file-input').click();
+}
+
+document.getElementById('btn-pest-mode').addEventListener('click', () => showPicker('pest'));
+document.getElementById('btn-leaf-mode').addEventListener('click', () => showPicker('disease'));
+document.getElementById('btn-leaf-mode').addEventListener('click', () => showPicker('disease'));
+
+// === 文件选择 ===
+document.getElementById('file-input').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (file) runInference(file);
+});
+
+// === 重置 ===
+function resetAll() {
+  selectedCrop = null;
+  selectedMode = 'all';
+  document.querySelectorAll('.big-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('result-box').style.display = 'none';
+  document.getElementById('preview-wrap').style.display = 'none';
+  document.getElementById('retake-wrap').style.display = 'none';
+}
+
+// === 高级作物选择（折叠面板内）===
+var cropGrid2 = document.getElementById('crop-grid');
+if (cropGrid2) cropGrid2.addEventListener('click', (e) => {
+  const chip = e.target.closest('.crop-chip');
+  if (chip) selectCrop(chip.dataset.crop);
+});
+
+document.addEventListener('dragover', e => { e.preventDefault(); });
+document.addEventListener('drop', e => {
+  e.preventDefault();
+  if (!selectedCrop) {
+    alert('请先在上方选择要识别的作物');
+    return;
+  }
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) runInference(file);
+});
+
+if ('serviceWorker' in navigator) {
+  // 加时间戳确保浏览器不缓存 sw.js 本身
+  const swUrl = 'sw.js?v=' + APP_VERSION + '&t=' + Date.now();
+  navigator.serviceWorker.register(swUrl, { updateViaCache: 'none' })
+    .then(reg => {
+      // 发现新的 Service Worker 时立即激活
+      reg.addEventListener('updatefound', () => {
+        const newWorker = reg.installing;
+        if (newWorker) {
+          newWorker.addEventListener('statechange', () => {
+            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+              newWorker.postMessage({ type: 'SKIP_WAITING' });
+            }
+          });
+        }
+      });
+    })
+    .catch(err => console.warn('SW registration failed', err));
+}
+
+// 页面加载后检查：旧模型（1000类）或未加载到中文资料时提示清除缓存
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    const isOldModel = CLASS_LABELS.length > 900;
+    const noDiseaseInfo = Object.keys(DISEASE_INFO).length < 10;
+    if (isOldModel || noDiseaseInfo) {
+      const tip = document.getElementById('cache-tip');
+      if (tip) {
+        tip.querySelector('span').textContent = isOldModel
+          ? '检测到旧模型缓存，请点击清除缓存后刷新'
+          : '中文防治资料未加载，请点击清除缓存后刷新';
+        tip.style.display = 'flex';
+      }
+    }
+  }, 2000);
+});
+
+// 启动
+function initApp() {
+  try {
+    var ld = document.getElementById('init-loading');
+    if (ld) ld.style.display = 'none';
+    document.getElementById('main-ui').classList.remove('hidden');
+    document.getElementById('login-screen').classList.add('hidden');
+    loadClassNames();
+    loadModel();
+  } catch(e) {
+    console.error('initApp error:', e);
+  }
+}
+</script>
+</body>
+</html>

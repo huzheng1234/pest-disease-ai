@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html><head><meta charset=UTF-8><meta name=viewport content="width=device-width,initial-scale=1"><style>
+body{background:#080e17;color:#e0f7fa;font-family:sans-serif;display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}
+.card{max-width:300px;text-align:center;padding:24px}
+.tabs{display:flex;margin-bottom:20px}
+.tab{flex:1;padding:10px;color:#607d8b;border-bottom:2px solid transparent;cursor:pointer}
+.tab.active{color:#e0f7fa;border-color:#00c8ff}
+input{display:block;width:100%;margin:8px 0;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.12);background:rgba(255,255,255,0.04);color:#e0f7fa;box-sizing:border-box}
+.btn{padding:12px;width:100%;border:none;border-radius:8px;background:#00c8ff;color:#080e17;font-weight:600;cursor:pointer;margin-top:8px}
+.err{color:#ef5350;font-size:12px;text-align:left}
+.hidden{display:none}
+</style></head><body>
+<div class=card>
+  <div class=tabs>
+    <span class="tab active" onclick="switchTab('login')">登录</span>
+    <span class=tab onclick="switchTab('register')">注册</span>
+  </div>
+  <div id=login-form>
+    <input id=login-user placeholder=账号>
+    <input id=login-pass type=password placeholder=密码>
+    <p class=err id=login-err style=display:none></p>
+    <button class=btn onclick=doLogin()>登 录</button>
+  </div>
+  <div id=register-form class=hidden>
+    <input id=reg-user placeholder="账号(>=4位)">
+    <input id=reg-pass type=password placeholder="密码(>=6位)">
+    <input id=reg-pass2 type=password placeholder=确认密码>
+    <p class=err id=reg-err style=display:none></p>
+    <button class=btn onclick=doRegister()>注 册</button>
+  </div>
+</div>
+<script>
+console.log("JS loaded, login test ready");
+function switchTab(tab){
+  document.querySelectorAll(".tab").forEach(function(t){t.classList.toggle("active",t.dataset.tab===tab)});
+  document.getElementById("login-form").style.display=tab==="login"?"flex":"none";
+  document.getElementById("register-form").style.display=tab==="register"?"flex":"none";
+}
+function doLogin(){
+  console.log("doLogin called");
+  var u=document.getElementById("login-user").value.trim();
+  var p=document.getElementById("login-pass").value;
+  var e=document.getElementById("login-err");
+  var users=JSON.parse(localStorage.getItem("pest_users")||"{}");
+  if(u.length<1){e.textContent="请输入账号";e.style.display="block";return;}
+  if(p.length<1){e.textContent="请输入密码";e.style.display="block";return;}
+  if(!users[u]){e.textContent="账号不存在，请先注册";e.style.display="block";return;}
+  if(users[u]!==btoa(p)){e.textContent="密码错误";e.style.display="block";return;}
+  alert("登录成功！");localStorage.setItem("pest_logged_user",u);
+}
+function doRegister(){
+  console.log("doRegister called");
+  var u=document.getElementById("reg-user").value.trim();
+  var p=document.getElementById("reg-pass").value;
+  var p2=document.getElementById("reg-pass2").value;
+  var e=document.getElementById("reg-err");
+  var users=JSON.parse(localStorage.getItem("pest_users")||"{}");
+  if(u.length<4){e.textContent="账号至少4位";e.style.display="block";return;}
+  if(p.length<6){e.textContent="密码至少6位";e.style.display="block";return;}
+  if(p!==p2){e.textContent="两次密码不一致";e.style.display="block";return;}
+  if(users[u]){e.textContent="账号已存在";e.style.display="block";return;}
+  users[u]=btoa(p);localStorage.setItem("pest_users",JSON.stringify(users));
+  alert("注册成功！请切换到登录");
+}
+</script></body></html>

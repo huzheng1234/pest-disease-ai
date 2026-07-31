@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>病虫害轻量化大模型 v37</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#c8e6c9;font-family:sans-serif;min-height:100vh;color:#263238}
+.login-screen{position:fixed;inset:0;z-index:1000;background:#c8e6c9;display:flex;align-items:center;justify-content:center}
+.login-screen.hidden{display:none}
+.login-card{max-width:300px;text-align:center;padding:0 24px}
+.login-tabs{display:flex;margin-bottom:24px;border-bottom:1px solid rgba(0,0,0,0.1)}
+.login-tab{flex:1;padding:12px 0;font-size:15px;color:#78909c;cursor:pointer;border-bottom:2px solid transparent}
+.login-tab.active{color:#1b5e20;border-color:#4caf50}
+.login-form{display:flex;flex-direction:column;gap:12px}
+.login-form input{padding:12px 14px;border-radius:10px;border:1px solid rgba(0,0,0,0.12);background:#ffffff;color:#263238;font-size:14px;outline:none}
+.login-form input:focus{border-color:#4caf50}
+.login-submit{padding:13px 0;border-radius:10px;border:none;background:#4caf50;color:#fff;font-size:15px;font-weight:600;cursor:pointer;margin-top:4px}
+.login-err{font-size:11px;color:#d32f2f;text-align:left}
+.container{position:relative;z-index:1;width:100%;max-width:480px;margin:0 auto;padding:76px 16px 24px}
+.hidden{display:none}
+.topbar{position:fixed;top:0;left:0;right:0;z-index:10;padding:14px 20px;background:rgba(255,255,255,0.95);backdrop-filter:blur(10px);border-bottom:1px solid rgba(0,0,0,0.08)}
+.topbar h1{font-size:18px;font-weight:600;color:#1b5e20}
+#status-area{text-align:center;padding:12px;background:rgba(76,175,80,0.1);border-radius:10px;margin-bottom:12px;font-size:13px;color:#2e7d32}
+.big-btns{display:flex;gap:12px;margin-bottom:16px}
+.big-btn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 12px 16px;border-radius:20px;cursor:pointer;min-height:280px;position:relative;border:2px solid transparent}
+.big-btn-pest{background:rgba(76,175,80,0.06);border-color:rgba(76,175,80,0.2)}
+.big-btn-pest:active{background:rgba(76,175,80,0.15)}
+.big-btn-leaf{background:rgba(139,195,74,0.06);border-color:rgba(139,195,74,0.2)}
+.big-btn-leaf:active{background:rgba(139,195,74,0.15)}
+.big-btn-text{font-size:80px;line-height:1;margin-bottom:8px}
+.big-btn-label{position:absolute;bottom:18px;left:0;right:0;font-size:16px;font-weight:600;color:#1b5e20}
+.big-btn-hint{position:absolute;bottom:42px;left:0;right:0;font-size:10px;color:#ff9800}
+/* 引导页 */
+.guide-overlay{display:none;position:fixed;inset:0;z-index:200;background:rgba(200,230,201,0.98);align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:20px}
+.guide-overlay.show{display:flex}
+.guide-frame{width:220px;height:280px;border:3px dashed #4caf50;animation:pulse 2s infinite;margin-bottom:24px}
+.guide-frame.shape-bug{border-radius:50%}
+.guide-frame.shape-leaf{border-radius:50% 50% 50% 50% / 60% 60% 40% 40%}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+.guide-title{color:#1b5e20;font-size:18px;font-weight:600;margin-bottom:8px}
+.guide-tips{color:#558b2f;font-size:13px;line-height:1.8;margin-bottom:28px}
+.guide-btns{display:flex;gap:16px;align-items:center}
+.guide-btn{padding:16px 28px;border-radius:14px;border:none;font-size:16px;font-weight:600;cursor:pointer}
+.guide-btn.cancel{background:rgba(0,0,0,0.05);color:#78909c}
+.guide-btn.shoot{background:#4caf50;color:#fff;font-size:20px;padding:16px 40px;border-radius:50px;box-shadow:0 4px 20px rgba(76,175,80,0.3)}
+.guide-btn.album{background:rgba(0,0,0,0.05);color:#78909c}
+/* 结果 */
+#preview-wrap{display:none;margin-bottom:16px;text-align:center}
+#preview-wrap img{max-width:100%;max-height:260px;border-radius:12px}
+#result-box{display:none}
+.result-card{background:#ffffff;border-radius:14px;padding:14px;box-shadow:0 2px 8px rgba(0,0,0,0.08)}
+#retake-wrap{text-align:center;margin-top:12px;display:none}
+.retake-btn{padding:10px 28px;border-radius:20px;border:1px solid #4caf50;background:rgba(76,175,80,0.1);color:#2e7d32;font-size:14px;cursor:pointer}
+.review-bar{margin-top:12px;text-align:center}
+.review-tip{color:#e65100;font-size:13px;margin-bottom:10px}
+.review-btns{display:flex;gap:10px;justify-content:center}
+.review-btn{padding:10px 20px;border-radius:10px;font-size:14px;cursor:pointer;border:none;font-weight:500}
+.review-btn.retake{background:#eceff1;color:#546e7a}
+.review-btn.confirm{background:#4caf50;color:#fff}
+</style>
+</head>
+<body>
+
+<div class="login-screen" id="login-screen">
+  <div class="login-card">
+    <div class="login-tabs">
+      <span class="login-tab active" data-tab="login" onclick="switchTab('login')">登录</span>
+      <span class="login-tab" data-tab="register" onclick="switchTab('register')">注册</span>
+    </div>
+    <div class="login-form" id="login-form">
+      <input type="text" id="login-user" placeholder="请输入账号">
+      <input type="password" id="login-pass" placeholder="请输入密码">
+      <p class="login-err" id="login-err" style="display:none"></p>
+      <button class="login-submit" onclick="doLogin()">登 录</button>
+    </div>
+    <div class="login-form" id="register-form" style="display:none">
+      <input type="text" id="reg-user" placeholder="设置账号（≥4位）">
+      <input type="password" id="reg-pass" placeholder="设置密码（≥6位）">
+      <input type="password" id="reg-pass2" placeholder="确认密码">
+      <p class="login-err" id="reg-err" style="display:none"></p>
+      <button class="login-submit" onclick="doRegister()">注 册</button>
+    </div>
+  </div>
+</div>
+
+<div class="topbar"><h1>病虫害轻量化大模型</h1></div>
+
+<div class="container">
+  <div id="main-ui" class="hidden">
+    <div id="status-area">⏳ 模型加载中...</div>
+    <div class="big-btns">
+      <div class="big-btn big-btn-pest" onclick="openGuide('pest')">
+        <div class="big-btn-text">🐛</div>
+        <div class="big-btn-label">识别虫害</div>
+      </div>
+      <div class="big-btn big-btn-leaf" onclick="openGuide('disease')">
+        <div class="big-btn-text">🍃</div>
+        <div class="big-btn-label">识别病害</div>
+        <div class="big-btn-hint">💡 尽量选择灰底单叶片的样本</div>
+      </div>
+    </div>
+
+    <div class="guide-overlay" id="guide-overlay">
+      <div class="guide-frame" id="guide-frame"></div>
+      <div class="guide-title" id="guide-title">请将叶片/虫体放入框内</div>
+      <div class="guide-tips">
+        📷 光线充足 · 叶片居中 · 避开反光<br>
+        📐 尽量让叶片占画面 70% 以上
+      </div>
+      <div class="guide-btns">
+        <button class="guide-btn cancel" onclick="closeGuide()">取消</button>
+        <button class="guide-btn shoot" onclick="closeGuide();startCamera()">📸 开始拍照</button>
+        <button class="guide-btn album" onclick="closeGuide();startAlbum()">📁 相册</button>
+      </div>
+    </div>
+
+    <div id="preview-wrap"><img id="preview-img">
+      <div class="review-bar" id="review-bar" style="display:none">
+        <div class="review-tip">📸 叶片是否在画面中央？</div>
+        <div class="review-btns">
+          <button class="review-btn retake" onclick="retakePhoto()">↺ 重新拍照</button>
+          <button class="review-btn confirm" onclick="confirmAnalysis()">✓ 确认分析</button>
+        </div>
+      </div>
+    </div>
+    <div id="result-box"><div class="result-card" id="result-content"></div></div>
+    <div id="retake-wrap"><button class="retake-btn" onclick="retakePhoto()">📸 拍新照片</button></div>
+  </div>
+</div>
+
+<script src="https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/ort.min.js"></script>
+
+<script>
+// ====== 登录 ======
+function switchTab(tab){
+  var a=document.querySelectorAll('.login-tab');
+  for(var i=0;i<a.length;i++)a[i].classList.toggle('active',a[i].dataset.tab===tab);
+  document.getElementById('login-form').style.display=tab==='login'?'flex':'none';
+  document.getElementById('register-form').style.display=tab==='register'?'flex':'none';
+}
+function doLogin(){
+  var u=document.getElementById('login-user').value.trim(),p=document.getElementById('login-pass').value;
+  var e=document.getElementById('login-err');
+  var users=JSON.parse(localStorage.getItem('pest_users')||'{}');
+  if(!u){e.textContent='请输入账号';e.style.display='block';return}
+  if(!p){e.textContent='请输入密码';e.style.display='block';return}
+  if(!users[u]){e.textContent='账号不存在，请先注册';e.style.display='block';return}
+  if(users[u]!==btoa(p)){e.textContent='密码错误';e.style.display='block';return}
+  localStorage.setItem('pest_logged_user',u);goMain();
+}
+function doRegister(){
+  var u=document.getElementById('reg-user').value.trim(),p=document.getElementById('reg-pass').value;
+  var p2=document.getElementById('reg-pass2').value,e=document.getElementById('reg-err');
+  if(u.length<4){e.textContent='账号至少4位';e.style.display='block';return}
+  if(p.length<6){e.textContent='密码至少6位';e.style.display='block';return}
+  if(p!==p2){e.textContent='两次密码不一致';e.style.display='block';return}
+  var users=JSON.parse(localStorage.getItem('pest_users')||'{}');
+  if(users[u]){e.textContent='账号已存在';e.style.display='block';return}
+  users[u]=btoa(p);localStorage.setItem('pest_users',JSON.stringify(users));
+  localStorage.setItem('pest_logged_user',u);goMain();
+}
+function goMain(){
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('main-ui').classList.remove('hidden');
+  loadModel();
+}
+if(localStorage.getItem('pest_logged_user'))goMain();
+
+// ====== 引导 + 拍照 ======
+function openGuide(mode){
+  window._photoMode=mode;
+  var frame=document.getElementById('guide-frame');
+  var title=document.getElementById('guide-title');
+  if(mode==='pest'){frame.className='guide-frame shape-bug';title.textContent='请将虫体放入框内'}
+  else{frame.className='guide-frame shape-leaf';title.textContent='请将叶片放入框内'}
+  document.getElementById('guide-overlay').classList.add('show');
+}
+function closeGuide(){document.getElementById('guide-overlay').classList.remove('show')}
+
+function startCamera(){
+  var f=document.createElement('input');f.type='file';f.accept='image/*';
+  f.setAttribute('capture','environment');
+  f.onchange=handlePhoto;f.click();
+}
+function startAlbum(){
+  var f=document.createElement('input');f.type='file';f.accept='image/*';
+  f.onchange=handlePhoto;f.click();
+}
+function handlePhoto(e){
+  var file=e.target.files[0];if(!file)return;
+  var r=new FileReader();
+  r.onload=function(ev){
+    window._photoData=ev.target.result;
+    document.getElementById('preview-img').src=ev.target.result;
+    document.getElementById('preview-wrap').style.display='block';
+    document.getElementById('review-bar').style.display='block';
+    document.getElementById('retake-wrap').style.display='none';
+    document.getElementById('result-box').style.display='none';
+  };r.readAsDataURL(file);
+}
+function confirmAnalysis(){
+  document.getElementById('review-bar').style.display='none';
+  document.getElementById('retake-wrap').style.display='block';
+  analyze(window._photoData);
+}
+function retakePhoto(){
+  ['preview-wrap','review-bar','retake-wrap','result-box'].forEach(function(id){
+    document.getElementById(id).style.display='none';
+  });openGuide(window._photoMode);
+}
+
+// ====== AI模型 ======
+var ortSession=null,modelReady=false,inputName='input',outputName='output';
+var CLASS_LABELS=[],DISEASE_INFO={},IMG_SIZE=224,MEAN=[0.485,0.456,0.406],STD=[0.229,0.224,0.225];
+var CROP_ZH={Apple:'苹果',Alfalfa:'苜蓿',Bell_pepper:'辣椒',Blueberry:'蓝莓',Cassava:'木薯',Cherry:'樱桃',Coffee:'咖啡',Corn:'玉米',Cotton:'棉花',Grape:'葡萄',Orange:'柑橘',Peach:'桃',Potato:'马铃薯',Raspberry:'覆盆子',Rice:'水稻',Rose:'玫瑰',Soybean:'大豆',Squash:'南瓜',Strawberry:'草莓',Sugercane:'甘蔗',Tomato:'番茄',Watermelon:'西瓜',Citrus:'柑橘',Pest:'虫害',Pest_New:'虫害'};
+
+async function loadModel(){
+  var sa=document.getElementById('status-area');
+  sa.innerHTML='⏳ 正在下载 AI 模型...';
+  try{
+    var r=await fetch('https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/class_names.json');var d=await r.json();
+    CLASS_LABELS=[];Object.keys(d).sort(function(a,b){return a-b}).forEach(function(k){CLASS_LABELS[k]=d[k]});
+    try{var r2=await fetch('https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/disease_info.json');DISEASE_INFO=await r2.json()}catch(e){}
+    ortSession=await ort.InferenceSession.create('https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/model.onnx',{executionProviders:['wasm'],graphOptimizationLevel:'all',wasmPaths:{0:'https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/ort-wasm.wasm',1:'https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/ort-wasm-simd.wasm',2:'https://8d90b64f822a4d89aaff1c4be83eb7d0.app.codebuddy.work/ort-wasm-threaded.wasm'}});
+    inputName=ortSession.inputNames[0];outputName=ortSession.outputNames[0];modelReady=true;
+    sa.innerHTML='✅ 模型已就绪';
+  }catch(e){sa.innerHTML='❌ '+e.message;console.error(e)}
+}
+
+function analyze(dataUrl){
+  var rc=document.getElementById('result-content');
+  rc.innerHTML='<p style=text-align:center;color:#2e7d32>⏳ AI 分析中...</p>';
+  document.getElementById('result-box').style.display='block';
+  if(!modelReady){rc.innerHTML='<p style=color:#ef5350>模型还没加载好，等顶栏显示"已就绪"再拍</p>';return}
+  var img=new Image();
+  img.onload=async function(){
+    try{
+      var c=document.createElement('canvas');c.width=IMG_SIZE;c.height=IMG_SIZE;
+      var ctx=c.getContext('2d');ctx.drawImage(img,0,0,IMG_SIZE,IMG_SIZE);
+      var d=ctx.getImageData(0,0,IMG_SIZE,IMG_SIZE).data;
+      var t=new Float32Array(3*IMG_SIZE*IMG_SIZE);
+      for(var ch=0;ch<3;ch++)for(var i=0;i<IMG_SIZE*IMG_SIZE;i++)t[ch*IMG_SIZE*IMG_SIZE+i]=(d[i*4+ch]/255-MEAN[ch])/STD[ch];
+      var out=await ortSession.run({[inputName]:new ort.Tensor('float32',t,[1,3,IMG_SIZE,IMG_SIZE])});
+      var logits=Array.from(out[outputName].data);
+      var maxLogit=Math.max.apply(null,logits);
+      var exps=logits.map(function(v){return Math.exp(v-maxLogit)});
+      var sumEx=exps.reduce(function(a,b){return a+b},0);
+      var probs=exps.map(function(v){return v/sumEx});
+      var top=probs.map(function(v,i){return{score:v,index:i}}).sort(function(a,b){return b.score-a.score}).slice(0,3);
+      var html='';
+      var top1=top[0],top2=top[1]||{score:0};
+      var pct1=(top1.score*100).toFixed(2),pct2=(top2.score*100).toFixed(2);
+      // 拒识：top1<35% 或 top1-top2<8% 视为不确定
+      if(top1.score<0.35||(top1.score-top2.score)<0.08){
+        html+='<div style=padding:20px;border-radius:12px;background:rgba(255,152,0,0.1);border:1px solid #ff9800;text-align:center;margin-bottom:12px>';
+        html+='<div style=font-size:48px;margin-bottom:8px>⚠️</div>';
+        html+='<strong style=color:#ff9800;font-size:16px>识别置信度较低</strong>';
+        html+='<p style=color:#e0e9ef;font-size:13px;margin-top:8px>图像可能不在训练类别中（如非植物/虫子）<br>或拍摄角度/光线不佳，请重拍</p>';
+        html+='</div>';
+      }
+      top.forEach(function(item,i){
+        var pct=(item.score*100).toFixed(2),color=pct>60?'#4caf50':pct>30?'#ff9800':'#ef5350';
+        var label=CLASS_LABELS[item.index]||'Unknown';
+        var parts=label.split('___'),cropEn=parts[0],disease=parts.length>1?parts[1]:label;
+        var info=DISEASE_INFO[label]||{};
+        html+='<div style=padding:12px;border-radius:10px;background:rgba(0,0,0,0.02);margin-bottom:8px;border-left:3px solid '+color+'>';
+        html+='<div style=display:flex;justify-content:space-between;margin-bottom:8px><strong style=font-size:15px;color:#1b5e20>'+(i+1)+'. '+(info.zh||disease.replace(/_/g,' '))+'</strong><span style=color:'+color+';font-weight:600>'+pct+'%</span></div>';
+        html+='<div style=font-size:12px;color:#78909c;margin-bottom:6px>📍 作物：'+(CROP_ZH[cropEn]||cropEn)+'</div>';
+        if(info.symptom)html+='<div style=font-size:12px;color:#546e7a;margin-bottom:8px>🔍 症状：'+info.symptom+'</div>';
+        if(info.solution&&info.solution.length){
+          html+='<div style=font-size:14px;color:#2e7d32;margin-top:8px;font-weight:600;border-top:1px solid rgba(0,0,0,0.06);padding-top:8px><strong>💊 防治建议</strong></div><ol style=margin:8px 0 0 20px;padding:0;font-size:13px;color:#37474f;line-height:1.7>';
+          info.solution.forEach(function(s){html+='<li style=margin-bottom:6px>'+s+'</li>'});
+          html+='</ol>';
+        }html+='</div>';
+      });
+      // 通用提示
+      html+='<div style=padding:10px;background:rgba(0,200,255,0.05);border-radius:8px;margin-top:10px;font-size:11px;color:#4dd0e1;line-height:1.6>';
+      html+='💡 提示：① 叶子占画面 70% 以上；② 光线均匀；③ 病斑清晰可见时准确率最高</div>';
+      rc.innerHTML=html;
+    }catch(e){rc.innerHTML='<p style=color:#ef5350>分析失败: '+e.message}
+  };img.src=dataUrl;
+}
+</script>
+</body>
+</html>

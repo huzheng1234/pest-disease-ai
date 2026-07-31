@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#080e17">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="病虫害检测">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
+<title>病虫害检测</title>
+<link rel="manifest" href="manifest.json?v=10">
+<link rel="apple-touch-icon" href="icon-192.png">
+<script>
+// 强制版本检测：发现旧版本时自动清除所有缓存并刷新
+(function(){
+  const EXPECTED_VERSION = 'v31';
+  if (!location.search.includes('forcev=' + EXPECTED_VERSION)) {
+    const stored = localStorage.getItem('app_version');
+    if (stored !== EXPECTED_VERSION) {
+      localStorage.setItem('app_version', EXPECTED_VERSION);
+      var done = 0;
+      function tryReload() { if (++done >= 2) location.href = location.pathname + '?forcev=' + EXPECTED_VERSION + '&t=' + Date.now(); }
+      if ('caches' in window) {
+        caches.keys().then(function(keys) { return Promise.all(keys.map(function(k){return caches.delete(k)})); }).then(tryReload).catch(tryReload);
+      } else { tryReload(); }
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) { return Promise.all(regs.map(function(r){return r.unregister()})); }).then(tryReload).catch(tryReload);
+      } else { tryReload(); }
+      return;
+    }
+  }
+})();
+// 兜底：如果 2 秒后 ort 仍未定义（旧缓存或 CDN 失败），强制从本地重载
+(function(){
+  function loadLocalOrt(){
+    if (typeof ort !== 'undefined') return;
+    var s = document.createElement('script');
+    s.src = 'ort.min.js?v=' + Date.now();
+    s.async = false;
+    document.head.appendChild(s);
+  }
+  if (typeof ort === 'undefined') {
+    setTimeout(loadLocalOrt, 500);
+  }
+})();
+</script>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+/* === 深色科技风全局 === */
+body{
+  font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:#080e17;
+  min-height:100vh;min-height:-webkit-fill-available;
+  color:#c8d6e5;-webkit-tap-highlight-color:transparent;
+  overscroll-behavior:none;
+  position:relative;overflow-x:hidden;
+}
+/* 动态网格背景 */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(0,212,255,0.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(0,212,255,0.03) 1px,transparent 1px);
+  background-size:50px 50px;
+  pointer-events:none;z-index:0;
+  animation:gridMove 20s linear infinite;
+}
+@keyframes gridMove{
+  0%{background-position:0 0,0 0}
+  100%{background-position:50px 50px,50px 50px}
+}
+/* 扫描线 */
+body::after{
+  content:'';position:fixed;top:-4px;left:0;width:100%;height:3px;
+  background:linear-gradient(90deg,transparent,rgba(0,200,255,0.5),transparent);
+  box-shadow:0 0 20px rgba(0,200,255,0.4);
+  animation:scanLine 4s ease-in-out infinite;
+  pointer-events:none;z-index:1;
+}
+@keyframes scanLine{
+  0%,100%{top:-4px;opacity:0}
+  10%{opacity:1}
+  50%{top:100vh}
+  90%{opacity:1}
+}
+/* 光晕 */
+.glow-orb{
+  position:fixed;width:500px;height:500px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,180,255,0.05),transparent 70%);
+  pointer-events:none;z-index:0;
+  animation:glowFloat 8s ease-in-out infinite;
+}
+@keyframes glowFloat{
+  0%,100%{transform:translate(20%,30%) scale(1);opacity:0.5}
+  50%{transform:translate(-10%,50%) scale(1.3);opacity:0.8}
+}
+/* 卡片动画 */
+@keyframes fadeInUp{
+  from{opacity:0;transform:translateY(20px)}
+  to{opacity:1;transform:translateY(0)}
+}
+.container{max-width:480px;margin:0 auto;padding:16px;position:relative;z-index:2}
+/* === 顶栏 === */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:10px 16px;background:rgba(8,14,23,0.85);
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  position:sticky;top:0;z-index:10;
+  border-bottom:1px solid rgba(0,180,255,0.1);
+}
+.topbar h1{font-size:15px;font-weight:500;color:#00c8ff;letter-spacing:0.5px}
+.topbar .status{font-size:11px;color:#5dade2;display:flex;align-items:center;gap:4px}
+.topbar .status .dot{width:6px;height:6px;border-radius:50%;background:#00c8ff;box-shadow:0 0 6px rgba(0,200,255,0.5)}
+.topbar .status .dot.loading{background:#ff9800;animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:0.3}}
+.hero{text-align:center;padding:8px 0 16px}
+.hero p{font-size:13px;color:#4dd0e1;margin-top:4px}
+.action-area{display:flex;gap:12px;margin-bottom:16px}
+.action-btn{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:24px 12px;border-radius:14px;border:1.5px dashed #00bcd4;
+  background:rgba(76,175,80,0.05);cursor:pointer;transition:all 0.2s;
+  -webkit-tap-highlight-color:transparent;
+}
+.action-btn:active{background:rgba(76,175,80,0.15);transform:scale(0.97)}
+.action-btn .icon{font-size:28px}
+.action-btn .label{font-size:12px;color:#80deea}
+#preview-wrap{display:none;margin-bottom:16px;text-align:center}
+#preview-wrap img{max-width:100%;max-height:260px;border-radius:12px}
+#result-box{display:none}
+.result-card{
+  background:rgba(255,255,255,0.05);border-radius:14px;
+  padding:16px;margin-bottom:12px;
+}
+.result-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.result-header h3{font-size:14px;font-weight:500;color:#4dd0e1}
+.pred-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;padding:6px 0}
+.pred-rank{width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:500;flex-shrink:0}
+.pred-rank.r1{background:#00bcd4;color:#fff}
+.pred-rank.r2{background:#26c6da;color:#fff}
+.pred-rank.r3{background:rgba(255,255,255,0.1);color:#80deea}
+.pred-info{flex:1;min-width:0}
+.pred-name{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pred-name small{color:#607d8b;font-size:10px;margin-left:4px}
+.pred-bar-wrap{height:4px;background:rgba(255,255,255,0.1);border-radius:2px;margin-top:3px}
+.pred-bar-fill{height:100%;border-radius:2px;transition:width 0.5s}
+.pred-pct{font-size:12px;color:#4dd0e1;flex-shrink:0;min-width:42px;text-align:right}
+.note-box{
+  padding:12px;border-left:3px solid #ff9800;
+  background:rgba(255,152,0,0.08);border-radius:0 10px 10px 0;
+  margin-top:8px
+}
+.note-box strong{font-size:12px;color:#ff9800;display:block;margin-bottom:4px}
+.note-box p{font-size:11px;color:#ffcc80;line-height:1.6}
+.meta-row{display:flex;gap:16px;font-size:10px;color:#607d8b;margin-top:8px;flex-wrap:wrap}
+.model-badge{
+  display:inline-block;padding:3px 10px;border-radius:12px;
+  background:rgba(76,175,80,0.15);font-size:10px;color:#4dd0e1
+}
+#loading-overlay{
+  display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);
+  z-index:100;flex-direction:column;align-items:center;justify-content:center
+}
+#loading-overlay.show{display:flex}
+.spinner{width:36px;height:36px;border:3px solid rgba(76,175,80,0.2);border-top-color:#00bcd4;border-radius:50%;animation:spin 0.8s linear infinite}
+.loading-text{font-size:13px;color:#4dd0e1;margin-top:12px}
+@keyframes spin{to{transform:rotate(360deg)}}
+#init-loading{text-align:center;padding:60px 20px}
+#init-loading .spinner{margin:0 auto 16px}
+#init-loading p{font-size:13px;color:#4dd0e1}
+.footer{text-align:center;padding:24px;font-size:10px;color:#4a6e4a}
+.footer span{margin:0 6px}
+.hidden{display:none!important}
+.drop-hint{
+  padding:12px;text-align:center;font-size:11px;color:#4a6e4a;
+  border:1px dashed #2e5e2e;border-radius:10px;margin-bottom:12px
+}
+.agri-tag{display:inline-block;padding:2px 6px;border-radius:4px;background:rgba(76,175,80,0.2);color:#4dd0e1;font-size:9px;margin-left:4px;vertical-align:middle}
+.solution-box{
+  padding:12px;border-left:3px solid #00bcd4;
+  background:rgba(76,175,80,0.08);border-radius:0 10px 10px 0;
+  margin-top:12px
+}
+.solution-box h4{font-size:12px;color:#4dd0e1;margin-bottom:6px}
+.solution-box p{font-size:11px;color:#80deea;line-height:1.6;margin-bottom:6px}
+.solution-box ol{font-size:11px;color:#80deea;line-height:1.7;padding-left:18px}
+.solution-box li{margin-bottom:4px}
+.cache-tip{
+  padding:10px 12px;border-radius:8px;background:rgba(255,152,0,0.12);
+  color:#ffcc80;font-size:11px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px
+}
+.cache-tip button{
+  padding:4px 10px;border-radius:6px;border:1px solid #ff9800;background:rgba(255,152,0,0.2);color:#ffcc80;font-size:11px;cursor:pointer;white-space:nowrap
+}
+.disease-name{font-size:15px;font-weight:500;color:#e8f5e9}
+.disease-en{font-size:10px;color:#607d8b;margin-left:4px}
+.confidence{font-size:11px;color:#4dd0e1;margin-top:2px}
+/* === 低置信度预警样式 === */
+.low-conf-warning{
+  padding:12px 14px;border-radius:10px;margin-top:12px;
+  background:rgba(255,87,34,0.12);border:1px solid rgba(255,87,34,0.4);
+  border-left:4px solid #ff5722
+}
+.low-conf-warning h4{font-size:13px;color:#ff8a65;margin-bottom:4px}
+.low-conf-warning p{font-size:11px;color:#ffab91;line-height:1.6}
+.conf-candidate{
+  padding:10px 12px;border-radius:8px;margin-top:8px;
+  background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08)
+}
+.conf-cand-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap}
+.conf-cand-rank{
+  width:20px;height:20px;border-radius:50%;flex-shrink:0;
+  background:rgba(255,87,34,0.25);color:#ff8a65;
+  font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:bold
+}
+.conf-cand-name{font-size:12px;font-weight:500;color:#e8f5e9}
+.conf-cand-pct{font-size:12px;color:#ff8a65;font-weight:bold;margin-left:auto}
+.conf-cand-type{font-size:10px;padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.08);color:#bdbdbd}
+.conf-cand-symptom{font-size:11px;color:#80deea;line-height:1.6;margin-bottom:4px}
+.conf-cand-symptom strong,.conf-cand-solution strong{color:#4dd0e1}
+.conf-cand-solution{font-size:11px;color:#90caf9;line-height:1.6}
+.conf-advice{
+  margin-top:10px;padding:10px 12px;border-radius:8px;
+  background:rgba(255,193,7,0.1);font-size:11px;color:#ffe082;line-height:1.6
+}
+.crop-selector{
+  background:rgba(255,255,255,0.04);border-radius:12px;
+  padding:14px;margin-bottom:14px;
+  border:1px solid rgba(76,175,80,0.2)
+}
+.crop-selector h3{
+  font-size:13px;color:#80deea;margin-bottom:10px;
+  display:flex;align-items:center;justify-content:space-between
+}
+.crop-selector h3 .reset-btn{
+  font-size:11px;color:#ff9800;cursor:pointer;padding:2px 8px;
+  border-radius:6px;border:1px solid rgba(255,152,0,0.3);
+  background:rgba(255,152,0,0.08);display:none
+}
+.crop-grid{display:flex;flex-wrap:wrap;gap:6px}
+.crop-chip{
+  display:inline-flex;align-items:center;gap:4px;
+  padding:6px 12px;border-radius:20px;
+  background:rgba(76,175,80,0.08);border:1.5px solid rgba(76,175,80,0.2);
+  font-size:12px;color:#80deea;cursor:pointer;
+  transition:all 0.15s;user-select:none;
+  -webkit-tap-highlight-color:transparent
+}
+.crop-chip:active{transform:scale(0.95)}
+.crop-chip:hover{background:rgba(76,175,80,0.15)}
+.crop-chip.selected{
+  background:rgba(76,175,80,0.25);border-color:#00bcd4;
+  color:#fff;font-weight:500;box-shadow:0 0 8px rgba(76,175,80,0.3)
+}
+.crop-chip.all-chip{
+  background:rgba(255,152,0,0.1);border-color:rgba(255,152,0,0.4);color:#ffcc80
+}
+.crop-chip.all-chip.selected{
+  background:rgba(255,152,0,0.25);border-color:#ff9800;
+  color:#fff;box-shadow:0 0 8px rgba(255,152,0,0.3)
+}
+.selected-bar{
+  display:none;align-items:center;justify-content:space-between;
+  padding:10px 14px;border-radius:10px;
+  background:rgba(76,175,80,0.12);border:1px solid rgba(76,175,80,0.25);
+  margin-bottom:14px
+}
+.selected-bar .crop-label{font-size:13px;color:#e8f5e9}
+.selected-bar .crop-label strong{color:#00bcd4;font-size:14px}
+.selected-bar .switch-btn{
+  font-size:11px;color:#ff9800;cursor:pointer;padding:4px 10px;
+  border-radius:6px;border:1px solid rgba(255,152,0,0.3);
+  background:rgba(255,152,0,0.08)
+}
+.action-area.disabled{opacity:0.35;pointer-events:none}
+.crop-warn{
+  margin-top:10px;padding:8px 10px;border-radius:8px;
+  background:rgba(255,152,0,0.1);font-size:10px;color:#ffcc80;line-height:1.5
+}
+.leaf-only-tip{
+  display:none;padding:10px 14px;border-radius:10px;
+  background:rgba(244,67,54,0.1);border:1px solid rgba(244,67,54,0.3);
+  margin-bottom:12px;font-size:12px;color:#ef9a9a;line-height:1.6
+}
+.leaf-only-tip .leaf-icon{font-size:16px}
+.leaf-only-tip strong{color:#ef5350}
+/* 虫害能力面板 */
+.pest-cap{
+  background:rgba(0,188,212,0.06);border:1px solid rgba(0,180,255,0.15);
+  border-radius:12px;padding:12px;margin-bottom:14px;
+}
+.pest-cap-head{font-size:12px;color:#00c8ff;margin-bottom:8px;font-weight:500}
+.pest-cap-tags{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+.pest-cap-tag{
+  display:inline-block;padding:2px 8px;border-radius:10px;
+  background:rgba(0,180,255,0.1);border:1px solid rgba(0,180,255,0.2);
+  font-size:10px;color:#80deea;white-space:nowrap;
+}
+.pest-cap-note{font-size:10px;color:#5dade2;line-height:1.5}
+/* 模式切换 */
+.mode-bar{display:flex;gap:6px;margin-bottom:14px}
+.mode-btn{
+  flex:1;padding:8px 0;border-radius:10px;border:1px solid rgba(0,180,255,0.2);
+  background:rgba(0,180,255,0.05);color:#80deea;font-size:12px;cursor:pointer;
+  transition:all 0.2s;text-align:center;
+}
+.mode-btn.active{background:rgba(0,188,212,0.2);border-color:#00c8ff;color:#00c8ff}
+.mode-btn:active{transform:scale(0.96)}
+/* 拍照建议 */
+.photo-tip{
+  display:flex;align-items:flex-start;gap:10px;
+  padding:10px 12px;margin-bottom:14px;
+  background:rgba(255,152,0,0.08);border:1px solid rgba(255,152,0,0.2);
+  border-radius:10px;font-size:11px;color:#ffcc80;line-height:1.6
+}
+.photo-tip-icon{font-size:18px;flex-shrink:0}
+.photo-tip-text strong{color:#ff9800}
+.photo-tip-text em{color:#ffb74d;font-style:normal;border-bottom:1px dashed rgba(255,183,77,0.4)}
+/* 两大按钮 */
+.big-btns{display:flex;gap:12px;margin-bottom:16px}
+.big-btn{
+  flex:1;display:flex;flex-direction:column;align-items:center;gap:16px;
+  padding:48px 12px 16px;border-radius:20px;cursor:pointer;transition:all 0.25s;
+  text-align:center;border:2px solid transparent;min-height:280px;
+  justify-content:flex-start;position:relative;
+}
+.big-btn:active{transform:scale(0.95)}
+.big-btn-pest{background:rgba(38,198,218,0.05);border-color:rgba(38,198,218,0.3)}
+.big-btn-pest:active,.big-btn-pest.active{background:rgba(38,198,218,0.15);border-color:#26c6da}
+.big-btn-leaf{background:rgba(255,255,255,0.03);border-color:rgba(255,255,255,0.2)}
+.big-btn-leaf:active,.big-btn-leaf.active{background:rgba(255,255,255,0.1);border-color:#ffffff}
+.big-btn-label{position:absolute;bottom:18px;left:0;right:0;font-size:16px;font-weight:600;color:#e0f7fa}
+.big-btn-hint{position:absolute;bottom:42px;left:0;right:0;font-size:10px;color:#ffb74d;line-height:1.4}
+.big-emoji{font-size:96px;line-height:1;margin-bottom:8px}
+.big-img{width:160px;height:160px;object-fit:contain}
+.big-btn-leaf svg{width:160px;height:160px}
+/* 选择方式弹窗 */
+.pick-overlay{
+  display:none;position:fixed;inset:0;z-index:100;
+  background:rgba(0,0,0,0.7);align-items:flex-end;justify-content:center
+}
+.pick-overlay.show{display:flex}
+.pick-sheet{
+  width:100%;max-width:480px;padding:12px 16px 24px;
+  background:#141e2b;border-radius:16px 16px 0 0
+}
+.pick-option{
+  padding:16px;text-align:center;font-size:16px;color:#e0f7fa;
+  border-bottom:1px solid rgba(255,255,255,0.08);cursor:pointer
+}
+.pick-option:active{background:rgba(255,255,255,0.05)}
+.pick-cancel{
+  padding:14px;text-align:center;font-size:14px;color:#607d8b;
+  margin-top:8px;cursor:pointer
+}
+/* 底部说明 */
+.bottom-tips{
+  position:relative;z-index:2;max-width:480px;margin:0 auto;padding:0 16px 24px
+}
+.bottom-tips details{background:rgba(0,0,0,0.2);border-radius:10px;padding:0 12px}
+.bottom-tips summary{color:#607d8b;font-size:11px;padding:10px 0;cursor:pointer}
+.tip-content{font-size:10px;color:#78909c;line-height:1.7;padding-bottom:10px}
+.tip-content strong{color:#5dade2}
+.retake-btn{
+  padding:10px 28px;border-radius:20px;border:1px solid #00c8ff;
+  background:rgba(0,200,255,0.1);color:#00c8ff;font-size:14px;cursor:pointer
+}
+.advanced-panel{
+  margin-top:12px;background:rgba(0,0,0,0.2);border-radius:10px;padding:0 12px
+}
+.advanced-panel summary{
+  padding:10px 0;color:#607d8b;font-size:12px;cursor:pointer
+}
+.advanced-panel .crop-grid{padding-bottom:10px}
+/* === 账号登录页 === */
+.login-overlay{
+  position:fixed;inset:0;z-index:1000;background:#080e17;
+  display:flex;align-items:center;justify-content:center;flex-direction:column
+}
+.login-overlay.hidden{display:none}
+.login-card{max-width:300px;padding:0 24px;text-align:center}
+.login-tabs{display:flex;margin-bottom:24px;border-bottom:1px solid rgba(255,255,255,0.08)}
+.login-tab{
+  flex:1;padding:12px 0;font-size:15px;color:#607d8b;cursor:pointer;border-bottom:2px solid transparent
+}
+.login-tab.active{color:#e0f7fa;border-bottom-color:#00c8ff}
+.login-form{display:flex;flex-direction:column;gap:12px}
+.login-form input{
+  padding:12px 14px;border-radius:10px;border:1px solid rgba(255,255,255,0.12);
+  background:rgba(255,255,255,0.04);color:#e0f7fa;font-size:14px;outline:none
+}
+.login-form input:focus{border-color:#00c8ff}
+.login-form input::placeholder{color:#455a64}
+.login-submit{
+  padding:13px 0;border-radius:10px;border:none;
+  background:#00c8ff;color:#080e17;font-size:15px;font-weight:600;
+  cursor:pointer;margin-top:4px
+}
+.login-submit:active{background:#00a8d4}
+.login-err{font-size:11px;color:#ef5350;text-align:left}
+.login-logo{margin-bottom:20px}
+</style>
+</head>
+<body>
+
+<!-- 登录/注册页 -->
+<div class="login-overlay" id="login-screen">
+  <div class="login-card">
+    <div class="login-tabs">
+      <span class="login-tab active" data-tab="login" onclick="switchTab('login')">登录</span>
+      <span class="login-tab" data-tab="register" onclick="switchTab('register')">注册</span>
+    </div>
+    <!-- 登录表单 -->
+    <div class="login-form" id="login-form">
+      <input type="text" id="login-user" placeholder="请输入账号">
+      <input type="password" id="login-pass" placeholder="请输入密码">
+      <p class="login-err" id="login-err" style="display:none"></p>
+      <button class="login-submit" onclick="doLogin()">登 录</button>
+    </div>
+    <!-- 注册表单 -->
+    <div class="login-form" id="register-form" style="display:none">
+      <input type="text" id="reg-user" placeholder="设置账号（≥4位）">
+      <input type="password" id="reg-pass" placeholder="设置密码（≥6位）">
+      <input type="password" id="reg-pass2" placeholder="确认密码">
+      <p class="login-err" id="reg-err" style="display:none"></p>
+      <button class="login-submit" onclick="doRegister()">注 册</button>
+    </div>
+  </div>
+  </div>
+</div>
+
+<div class="topbar">
+  <h1>病虫害检测</h1>
+</div>
+
+<div class="glow-orb" style="top:15%;left:60%"></div>
+<div class="glow-orb" style="top:55%;left:20%;animation-delay:4s"></div>
+<div class="container">
+  <div id="init-loading">
+    <div class="spinner"></div>
+    <p>正在加载 AI 模型...</p>
+    <p style="font-size:11px;color:#607d8b;margin-top:4px">模型大小 16.7 MB | 首次加载约 30~60 秒 | 请保持页面在前台</p>
+    <button onclick="clearAllCache()" style="margin-top:16px;padding:8px 18px;border-radius:8px;border:1px solid #ff9800;background:rgba(255,152,0,0.1);color:#ffcc80;font-size:12px;cursor:pointer">清除旧缓存并刷新</button>
+  </div>
+
+  <div id="main-ui" class="hidden">
+    <!-- 两大拍照入口 -->
+    <div class="big-btns">
+      <div class="big-btn big-btn-pest" id="btn-pest-mode">
+        <img src="icon-bug-real.png" alt="虫害" class="big-img">
+        <div class="big-btn-label">识别虫害</div>
+      </div>
+      <div class="big-btn big-btn-leaf" id="btn-leaf-mode">
+        <svg width="150" height="150" viewBox="0 0 100 100">
+          <path d="M50 78 Q30 60 32 38 Q36 22 50 18 Q66 22 68 38 Q72 60 50 78 Z" fill="#4caf50" stroke="#2e7d32" stroke-width="1.5"/>
+          <line x1="50" y1="78" x2="50" y2="18" stroke="#2e7d32" stroke-width="1.2"/>
+          <line x1="50" y1="28" x2="38" y2="33" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="28" x2="62" y2="33" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="42" x2="36" y2="48" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="42" x2="64" y2="48" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="56" x2="38" y2="62" stroke="#2e7d32" stroke-width="0.8"/>
+          <line x1="50" y1="56" x2="62" y2="62" stroke="#2e7d32" stroke-width="0.8"/>
+        </svg>
+        <div class="big-btn-label">识别病害</div>
+        <div class="big-btn-hint">💡 尽量选择灰底单叶片的样本</div>
+      </div>
+    </div>
+
+    <!-- 选择拍照方式弹窗 -->
+    <div class="pick-overlay" id="pick-overlay" onclick="closePicker()">
+      <div class="pick-sheet" onclick="event.stopPropagation()">
+        <div class="pick-option" onclick="openCamera()">📷 拍照</div>
+        <div class="pick-option" onclick="openAlbum()">📁 从相册选择</div>
+        <div class="pick-cancel" onclick="closePicker()">取消</div>
+      </div>
+    </div>
+
+    <input type="file" id="file-input" accept="image/*" capture="environment" style="display:none">
+
+    <div id="preview-wrap">
+      <img id="preview-img" alt="">
+    </div>
+
+    <div id="result-box">
+      <div class="result-card" id="result-content"></div>
+      <div id="note-area"></div>
+    </div>
+
+    <div style="text-align:center;margin-top:12px;display:none" id="retake-wrap">
+      <button class="retake-btn" onclick="resetAll()">📸 重新拍照</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading-overlay">
+  <div class="spinner"></div>
+  <p class="loading-text">AI 分析中...</p>
+</div>
+
+
+<script src="ort.min.js?v=10"></script>
+
+<script>
+// === 登录注册 ===
+function switchTab(tab){
+  var a=document.querySelectorAll(".login-tab");
+  for(var i=0;i<a.length;i++) a[i].classList.toggle("active",a[i].dataset.tab===tab);
+  document.getElementById("login-form").style.display=tab=="login"?"flex":"none";
+  document.getElementById("register-form").style.display=tab=="register"?"flex":"none";
+}
+function doLogin(){
+  var u=document.getElementById("login-user").value.trim();
+  var p=document.getElementById("login-pass").value;
+  var e=document.getElementById("login-err");
+  var users=JSON.parse(localStorage.getItem("pest_users")||"{}");
+  if(!u){e.textContent="请输入账号";e.style.display="block";return;}
+  if(!p){e.textContent="请输入密码";e.style.display="block";return;}
+  if(!users[u]){e.textContent="账号不存在，请先注册";e.style.display="block";return;}
+  if(users[u]!==btoa(p)){e.textContent="密码错误";e.style.display="block";return;}
+  localStorage.setItem("pest_logged_user",u);
+  goMain();
+}
+function doRegister(){
+  var u=document.getElementById("reg-user").value.trim();
+  var p=document.getElementById("reg-pass").value;
+  var p2=document.getElementById("reg-pass2").value;
+  var e=document.getElementById("reg-err");
+  var users=JSON.parse(localStorage.getItem("pest_users")||"{}");
+  if(u.length<4){e.textContent="账号至少4位";e.style.display="block";return;}
+  if(p.length<6){e.textContent="密码至少6位";e.style.display="block";return;}
+  if(p!==p2){e.textContent="两次密码不一致";e.style.display="block";return;}
+  if(users[u]){e.textContent="账号已存在";e.style.display="block";return;}
+  users[u]=btoa(p);
+  localStorage.setItem("pest_users",JSON.stringify(users));
+  localStorage.setItem("pest_logged_user",u);
+  goMain();
+}
+function goMain(){
+  var ls=document.getElementById("login-screen"); if(ls) ls.style.display="none";
+  var mu=document.getElementById("main-ui"); if(mu) mu.classList.remove("hidden");
+  var il=document.getElementById("init-loading"); if(il) il.style.display="none";
+}
+
+// 已登录就跳过
+if(localStorage.getItem("pest_logged_user"))goMain();
+
+
+// === AI模型 ===
+var IMG_SIZE=224;
+var MEAN=[0.485,0.456,0.406];
+var STD=[0.229,0.224,0.225];
+var ortSession=null;
+var CLASS_LABELS=[];
+var modelReady=false;
+var inputName="input";
+var outputName="output";
+var DISEASE_INFO={};
+
+// 加载类别名
+async function loadClassNames(){
+  try{
+    var r=await fetch("class_names.json");
+    var data=await r.json();
+    var arr=[];
+    Object.keys(data).sort(function(a,b){return parseInt(a)-parseInt(b)}).forEach(function(k){arr[k]=data[k]});
+    CLASS_LABELS=arr;
+    try{var r2=await fetch("disease_info.json");var d=await r2.json();DISEASE_INFO=d;}
+    catch(e){console.log("No disease info file")}
+    // render class names in bottom tip
+    var p=document.getElementById("pest-cap");
+    if(p) p.textContent=CLASS_LABELS.filter(function(l){return l.split("___")[0]==="Pest"||l.split("___")[0]==="Pest_New"}).map(function(l){return l.split("___")[1]}).join("、")||"暂无";
+  }catch(e){console.error("Load class_names failed",e)}
+}
+
+// 加载模型
+async function loadModel(){
+  try{
+    ortSession=await ort.InferenceSession.create("model.onnx",{executionProviders:["wasm"],graphOptimizationLevel:"all"});
+    inputName=ortSession.inputNames[0];
+    outputName=ortSession.outputNames[0];
+    modelReady=true;
+  }catch(e){console.error("Model load failed",e)}
+}
+
+// 预处理图片
+function preprocessImage(img){
+  var c=document.createElement("canvas");
+  c.width=IMG_SIZE;c.height=IMG_SIZE;
+  var ctx=c.getContext("2d");
+  ctx.drawImage(img,0,0,IMG_SIZE,IMG_SIZE);
+  var d=ctx.getImageData(0,0,IMG_SIZE,IMG_SIZE).data;
+  var t=new Float32Array(3*IMG_SIZE*IMG_SIZE);
+  for(var ch=0;ch<3;ch++)
+    for(var i=0;i<IMG_SIZE*IMG_SIZE;i++)
+      t[ch*IMG_SIZE*IMG_SIZE+i]=(d[i*4+ch]/255-MEAN[ch])/STD[ch];
+  return new ort.Tensor("float32",t,[1,3,IMG_SIZE,IMG_SIZE]);
+}
+
+// 分类
+async function classify(img){
+  if(!modelReady||!ortSession) return alert("模型未就绪，请稍后重试");
+  var tensor=preprocessImage(img);
+  var out=await ortSession.run({[inputName]:tensor});
+  var scores=out[outputName].data;
+  var top=Array.from(scores).map(function(v,i){return {score:v,index:i}}).sort(function(a,b){return b.score-a.score}).slice(0,3);
+  return top.map(function(item){
+    var label=CLASS_LABELS[item.index]||"Unknown";
+    var parts=label.split("___");
+    var crop=parts[0];var disease=parts.length>1?parts[1]:label;
+    var info=DISEASE_INFO[label];
+    return {score:item.score,index:item.index,crop:crop,disease:disease,label:label,info:info||null};
+  });
+}
+
+// 拍照/相册选择后分析
+document.getElementById("file-input").addEventListener("change",function(e){
+  var file=e.target.files[0];if(!file) return;
+  var reader=new FileReader();
+  reader.onload=function(ev){
+    var img=document.getElementById("preview-img");
+    img.src=ev.target.result;
+    document.getElementById("preview-wrap").style.display="block";
+    document.getElementById("retake-wrap").style.display="block";
+
+    // 分析
+    if(!modelReady){document.getElementById("result-content").innerHTML="<p style=color:#ef5350>模型加载中，请稍后...</p>";return;}
+    var imgEl=new Image();
+    imgEl.onload=async function(){
+      try{
+        var top=await classify(imgEl);
+        var fg=document.getElementById("wait-overlay");
+        if(fg) fg.style.display="none";
+        var html="";
+        top.forEach(function(item,i){
+          var pct=(item.score*100).toFixed(1);
+          var color=pct>60?"#4caf50":pct>30?"#ff9800":"#ef5350";
+          html+="<div style=padding:8px;border-radius:8px;background:rgba(255,255,255,0.03);margin-bottom:6px>";
+          html+="<strong>"+(i+1)+". "+item.disease.replace(/_/g," ")+"</strong>";
+          html+=" <span style=float:right;color:"+color+">"+pct+"%</span>";
+          html+="<br><small style=color:#607d8b>作物: "+item.crop+"</small>";
+          if(item.info&&item.info.zh){
+            html+="<br><small style=color:#90a4ae>症状: "+item.info.zh.substring(0,80)+"...</small>";
+          }
+          html+="</div>";
+        });
+        document.getElementById("result-content").innerHTML=html;
+        document.getElementById("result-box").style.display="block";
+      }catch(e){document.getElementById("result-content").innerHTML="<p style=color:#ef5350>分析失败: "+e.message+"</p>";}
+    };
+    imgEl.src=ev.target.result;
+  };
+  reader.readAsDataURL(file);
+});
+
+// 初始化
+loadClassNames();
+loadModel();
+document.getElementById("btn-pest-mode").addEventListener("click",function(){
+  var fi=document.getElementById("file-input");
+  fi.setAttribute("capture","environment");
+  fi.click();
+});
+document.getElementById("btn-leaf-mode").addEventListener("click",function(){
+  var fi=document.getElementById("file-input");
+  fi.removeAttribute("capture");
+  fi.click();
+});
+</script>
+</body></html>

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset=UTF-8><meta name=viewport content="width=device-width,initial-scale=1"></head>
+<body style="background:#080e17;color:#fff;text-align:center;padding:40px">
+<h2>相机测试</h2>
+<button onclick="test1()" style="padding:20px;font-size:18px;margin:10px">方法1: 隐藏input click</button><br>
+<button onclick="test2()" style="padding:20px;font-size:18px;margin:10px">方法2: 动态创建input click</button><br>
+<button onclick="test3()" style="padding:20px;font-size:18px;margin:10px">方法3: getUserMedia</button>
+<p id="log" style="color:#4dd0e1;margin-top:20px"></p>
+<img id="preview" style="max-width:300px;margin-top:20px">
+
+<div id="d1" style="display:none">
+  <input type="file" accept="image/*" capture="environment" id="fi1" onchange="log('方法1: 选了文件')">
+</div>
+<div id="d2" style="display:none"><input type="file" accept="image/*" id="fi3" onchange="log('方法3: 选了文件(无capture)')"></div>
+
+<video id="v" autoplay playsinline muted style="width:100%;max-width:300px;margin-top:20px;display:none"></video>
+
+<script>
+function log(s){document.getElementById('log').textContent+=s+'\n';console.log(s)}
+function test1(){
+  log('方法1: 点击隐藏input');
+  document.getElementById('fi1').click();
+}
+function test2(){
+  log('方法2: 动态创建');
+  var f=document.createElement('input');f.type='file';f.accept='image/*';
+  f.setAttribute('capture','environment');
+  f.onchange=function(e){log('方法2: 选了文件:'+(e.target.files[0]?e.target.files[0].name:'null'))};
+  f.click();
+}
+function test3(){
+  log('方法3: getUserMedia');
+  navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}).then(function(s){
+    document.getElementById('v').style.display='block';
+    document.getElementById('v').srcObject=s;
+    log('方法3: 相机流已启动');
+  }).catch(function(e){log('方法3失败: '+e.message)});
+}
+if(!navigator.mediaDevices)log('不支持mediaDevices');
+</script>
+</body>
+</html>
